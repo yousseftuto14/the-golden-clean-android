@@ -85,8 +85,8 @@ Chaque élément livré doit être mesurable réellement et journalisé.
 - `releases/latest` pointe donc toujours sur la version stable courante.
 - Le comparateur de versions (`models.dart` et `updater.py`) reste compatible bêta pour
   l'historique, mais aucune nouvelle bêta ne sera publiée.
-- Version courante : **3.5.0 stable** (notification à deux actions GitHub / Télécharger,
-  APK enregistré dans `Téléchargements/The Golden Clean` visible dans le gestionnaire de
-  fichiers, dialogue de mise à jour lisible, confirmation d'installation séparée,
-  outils doublons / gros fichiers / quarantaine / whitelist / export, 7 catégories,
-  historique des versions affiché dans À propos).
+- Version courante : **3.6.0 stable** (identité The Golden Clean, icône dorée, splash
+  screen natif Android + Flutter, thème or/clair premium, notification à deux actions
+  GitHub / Télécharger, APK enregistré dans `Téléchargements/The Golden Clean`, dialogue
+  de mise à jour lisible, confirmation d'installation séparée, outils doublons / gros
+  fichiers / quarantaine / whitelist / export, 7 catégories, historique des versions).

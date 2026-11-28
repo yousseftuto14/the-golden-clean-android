@@ -1,9 +1,10 @@
-# The Golden Clean — Android natif (Flutter) v3.5.0
+# The Golden Clean — Android natif (Flutter) v3.6.0
 
 Application Android native Flutter, **The Golden Clean** — développée par Youssef.
 
-## Design bleu / ciel / clair
-- Fond `#EAF3FF`, primaire `#2563EB`, ciel `#38BDF8`, cartes blanches.
+## Design or / clair premium
+- Fond ivoire `#FAF6EA`, or profond `#9A6B00`, doré `#C9A227`, cartes blanches.
+- Icône dorée nouvelle génération et splash screen natif Android + Flutter.
 - Navigation basse à 7 onglets : Accueil, Processus, Nettoyage, Stockage, Journal, Outils, À propos.
 - Jauges, courbes et cartes dessinées en Dart (aucun widget tiers).
 - Cibles tactiles ≥ 48 dp, tooltips et Semantics, retour haptique désactivable.

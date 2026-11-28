@@ -2,12 +2,14 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
-const Color kPrimary = Color(0xFF2563EB);
-const Color kSky = Color(0xFF38BDF8);
-const Color kMint = Color(0xFF34D399);
-const Color kBackground = Color(0xFFEAF3FF);
-const Color kBackgroundDeep = Color(0xFFDCEBFF);
-const Color kInk = Color(0xFF0F2544);
+const Color kPrimary = Color(0xFF9A6B00);
+const Color kGold = Color(0xFFC9A227);
+const Color kGoldLight = Color(0xFFF6E7B4);
+const Color kSky = Color(0xFFD9A441);
+const Color kMint = Color(0xFF5E9E86);
+const Color kBackground = Color(0xFFFAF6EA);
+const Color kBackgroundDeep = Color(0xFFF0E4C6);
+const Color kInk = Color(0xFF3A2E10);
 
 class SectionCard extends StatelessWidget {
   final String title;

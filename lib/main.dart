@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'config.dart';
 import 'screens.dart';
 import 'services.dart';
+import 'splash_screen.dart';
 import 'state.dart';
 import 'tools_screen.dart';
 import 'ui_kit.dart';
@@ -27,26 +28,27 @@ class TheGoldenCleanApp extends StatelessWidget {
       theme: ThemeData(
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(
-          seedColor: kPrimary,
+          seedColor: kGold,
           primary: kPrimary,
-          secondary: kSky,
+          secondary: kGold,
+          tertiary: kMint,
           surface: Colors.white,
         ),
         scaffoldBackgroundColor: kBackground,
         appBarTheme: const AppBarTheme(
           backgroundColor: kPrimary,
-          foregroundColor: Colors.white,
+          foregroundColor: Color(0xFFFFF9E6),
           elevation: 0,
           centerTitle: true,
         ),
         bottomNavigationBarTheme: const BottomNavigationBarThemeData(
           selectedItemColor: kPrimary,
-          unselectedItemColor: Colors.black45,
+          unselectedItemColor: Color(0xFF8C7A55),
           backgroundColor: Colors.white,
           type: BottomNavigationBarType.fixed,
         ),
       ),
-      home: const MainShell(),
+      home: const GoldenSplashScreen(child: MainShell()),
     );
   }
 }
@@ -131,7 +133,7 @@ class _MainShellState extends State<MainShell> {
             icon: Icons.info,
             label: 'À propos et mises à jour',
             onPressed: () => setState(() => _index = 6),
-            color: Colors.white,
+            color: const Color(0xFFFFF9E6),
           ),
         ],
       ),
