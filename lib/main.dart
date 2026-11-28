@@ -4,11 +4,13 @@ import 'package:flutter/services.dart';
 
 import 'clean_history.dart';
 import 'config.dart';
+import 'dashboard_order.dart';
 import 'global_search.dart';
 import 'hibernation.dart';
 import 'i18n.dart';
 import 'screens.dart';
 import 'services.dart';
+import 'session_timer.dart';
 import 'splash_screen.dart';
 import 'state.dart';
 import 'theme.dart';
@@ -27,6 +29,10 @@ Future<void> main() async {
   await LanguageSettings.load();
   await TextScaleSettings.load();
   await KioskSettings.load();
+  // Nouveaux réglages chargés AVANT le premier frame : ni l'ordre des cartes,
+  // ni le minuteur ne peuvent provoquer un décalage après le démarrage.
+  await DashboardOrderSettings.load();
+  await SessionTimerService.load();
   await cleanHistory.load();
   runApp(const TheGoldenCleanApp());
 }
@@ -123,13 +129,24 @@ class _MainShellState extends State<MainShell> {
     _openFromWidget();
     _autoUpdate();
     KioskSettings.enabled.addListener(_onKioskChanged);
+    requestedTabIndex.addListener(_onTabRequested);
     _applyKioskUi(KioskSettings.enabled.value);
   }
 
   @override
   void dispose() {
     KioskSettings.enabled.removeListener(_onKioskChanged);
+    requestedTabIndex.removeListener(_onTabRequested);
     super.dispose();
+  }
+
+  /// Le minuteur peut demander l'onglet Nettoyage sans jamais lancer de
+  /// suppression : la demande est consommée une seule fois.
+  void _onTabRequested() {
+    final index = requestedTabIndex.value;
+    if (index == null || index < 0 || index >= _pages.length || !mounted) return;
+    requestedTabIndex.value = null;
+    setState(() => _index = index);
   }
 
   void _onKioskChanged() {

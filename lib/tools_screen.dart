@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'benchmark.dart';
+import 'folder_compare.dart';
+import 'fuzzy_duplicates.dart';
 import 'hibernation.dart';
 import 'i18n.dart';
 import 'lan_sync.dart';
@@ -22,6 +24,7 @@ class ToolsScreen extends StatefulWidget {
 
 class _ToolsScreenState extends State<ToolsScreen> {
   List<dynamic> _duplicates = [];
+  bool _fuzzyMode = false;
   List<dynamic> _largeFiles = [];
   final Set<String> _selected = <String>{};
   List<String> _whitelist = [];
@@ -333,10 +336,14 @@ class _ToolsScreenState extends State<ToolsScreen> {
   Future<void> _scanDuplicates() async {
     setState(() {
       _busy = true;
-      _progressText = 'Analyse des doublons en cours…';
+      _progressText = _fuzzyMode
+          ? 'Analyse des doublons flous (noms proches) en cours…'
+          : 'Analyse des doublons (SHA-256) en cours…';
       _message = '';
     });
-    final result = await StatsService.scanDuplicates();
+    final result = _fuzzyMode
+        ? await StatsService.scanFuzzyDuplicates()
+        : await StatsService.scanDuplicates();
     if (!mounted) return;
     setState(() {
       _duplicates = result.items;
@@ -344,15 +351,19 @@ class _ToolsScreenState extends State<ToolsScreen> {
       _hasStorageAccess = result.hasAccess;
       _pruneSelection();
       _progressText = '';
-      if (!result.ok) {
+      if (result.cancelled) {
+        _message = 'Analyse annulée : résultats partiels affichés, aucun '
+            'fichier modifié.';
+      } else if (!result.ok) {
         _message = result.error!;
       } else if (result.items.isEmpty) {
         _message = result.hasAccess
-            ? 'Aucun doublon trouvé parmi ${result.scanned} fichier(s) examiné(s).'
+            ? 'Aucun groupe trouvé parmi ${result.scanned} fichier(s) examiné(s).'
             : 'Aucun dossier public lisible.';
       } else {
-        _message = '${result.items.length} groupe(s) de doublons trouvé(s) '
-            'sur ${result.scanned} fichier(s) examiné(s).';
+        _message = '${result.items.length} groupe(s) trouvé(s) '
+            'sur ${result.scanned} fichier(s) examiné(s) '
+            '(${_fuzzyMode ? 'noms proches + tailles réelles' : 'SHA-256'}).';
       }
       if (result.skipped > 0) {
         _message += ' ${result.skipped} fichier(s) illisible(s) ignoré(s).';
@@ -361,6 +372,17 @@ class _ToolsScreenState extends State<ToolsScreen> {
         _message += ' Analyse limitée à la limite de fichiers définie.';
       }
     });
+  }
+
+  Future<void> _cancelDuplicatesScan() async {
+    if (!_fuzzyMode) {
+      setState(() => _message =
+          'Annulation disponible uniquement pendant l’analyse des doublons flous.');
+      return;
+    }
+    await StatsService.cancelFuzzyScan();
+    if (!mounted) return;
+    setState(() => _message = 'Demande d’annulation envoyée à l’analyse floue.');
   }
 
   Future<void> _scanLargeFiles() async {
@@ -395,6 +417,26 @@ class _ToolsScreenState extends State<ToolsScreen> {
     });
   }
 
+  /// Taille réelle d'un chemin, y compris dans les groupes flous où chaque
+  /// fichier a sa propre taille (et non une taille de groupe approximative).
+  int _sizeForPath(String path, List<Map<String, dynamic>> duplicates) {
+    for (final map in duplicates) {
+      final paths = List<String>.from(map['paths'] as List? ?? []);
+      final index = paths.indexOf(path);
+      if (index < 0) continue;
+      final sizes = map['sizes'];
+      if (sizes is List && index < sizes.length) {
+        return (sizes[index] as num?)?.toInt() ??
+            ((map['size'] as num?)?.toInt() ?? 0);
+      }
+      return (map['size'] as num?)?.toInt() ?? 0;
+    }
+    for (final map in _visibleLargeFiles) {
+      if (map['path'] == path) return (map['size'] as num?)?.toInt() ?? 0;
+    }
+    return 0;
+  }
+
   /// Résumé exact, calculé sur la sélection réelle, avant toute suppression.
   Future<void> _deleteSelected() async {
     if (_selected.isEmpty) {
@@ -402,20 +444,11 @@ class _ToolsScreenState extends State<ToolsScreen> {
       return;
     }
     final paths = _selected.toList();
-    final bytes = paths.fold<int>(0, (sum, path) {
-      for (final map in _visibleDuplicates) {
-        final list = List<String>.from(map['paths'] as List? ?? []);
-        if (list.contains(path)) {
-          return sum + ((map['size'] as num?)?.toInt() ?? 0);
-        }
-      }
-      for (final map in _visibleLargeFiles) {
-        if (map['path'] == path) {
-          return sum + ((map['size'] as num?)?.toInt() ?? 0);
-        }
-      }
-      return sum;
-    });
+    final visibleDuplicates = _visibleDuplicates;
+    final bytes = paths.fold<int>(
+      0,
+      (sum, path) => sum + _sizeForPath(path, visibleDuplicates),
+    );
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -461,7 +494,9 @@ class _ToolsScreenState extends State<ToolsScreen> {
   /// Après une action, les listes sont relues : aucune donnée affichée n'est obsolète.
   Future<void> _rescanAfterAction() async {
     if (!mounted) return;
-    final duplicates = await StatsService.scanDuplicates();
+    final duplicates = _fuzzyMode
+        ? await StatsService.scanFuzzyDuplicates()
+        : await StatsService.scanDuplicates();
     final large = await StatsService.scanLargeFiles();
     if (!mounted) return;
     setState(() {
@@ -780,6 +815,36 @@ class _ToolsScreenState extends State<ToolsScreen> {
             icon: Icons.info_outline,
             child: Text(_message, style: const TextStyle(fontSize: 13)),
           ),
+        SectionCard(
+          title: tr('Comparateur de dossiers'),
+          icon: Icons.compare_arrows,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Deux sélections SAF, comparaison en lecture seule : noms, '
+                'tailles, dates et hash pour tailles égales. Aucune suppression '
+                'sans résumé exact et confirmation.',
+                style: TextStyle(fontSize: 12),
+              ),
+              const SizedBox(height: 10),
+              AccessibleButton(
+                label: tr('OUVRIR LE COMPARATEUR'),
+                icon: Icons.folder_open,
+                filled: false,
+                tooltip: 'Ouvrir l’écran de comparaison SAF à deux dossiers',
+                onPressed: () {
+                  HapticSettings.tap();
+                  Navigator.of(context).push<void>(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const FolderCompareScreen(),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
         if (!_hasStorageAccess)
           SectionCard(
             title: 'Autorisation « Tous les fichiers » manquante',
@@ -903,11 +968,73 @@ class _ToolsScreenState extends State<ToolsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              AccessibleButton(
-                label: 'ANALYSER LES DOUBLONS',
-                icon: Icons.search,
-                onPressed: _busy ? null : _scanDuplicates,
-                tooltip: 'Rechercher des fichiers identiques',
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  AccessibleButton(
+                    label: 'MODE HASH',
+                    icon: Icons.fingerprint,
+                    filled: !_fuzzyMode,
+                    tooltip: 'Doublons identiques par SHA-256 (mode d’origine)',
+                    onPressed: _busy
+                        ? null
+                        : () => setState(() {
+                            _fuzzyMode = false;
+                            _duplicates = [];
+                            _selected.clear();
+                            _message = 'Mode hash sélectionné.';
+                          }),
+                  ),
+                  AccessibleButton(
+                    label: 'MODE NOMS PROCHES',
+                    icon: Icons.text_fields,
+                    filled: _fuzzyMode,
+                    tooltip: 'Doublons flous : noms normalisés et similarité de Levenshtein',
+                    onPressed: _busy
+                        ? null
+                        : () => setState(() {
+                            _fuzzyMode = true;
+                            _duplicates = [];
+                            _selected.clear();
+                            _message =
+                                'Mode noms proches : score, tailles et whitelist réels.';
+                          }),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                'Le mode hash reste disponible. Le mode noms proches ajoute la '
+                'similarité de Levenshtein sans jamais cocher de case '
+                'automatiquement. Whitelist et résumé exact avant suppression.',
+                style: TextStyle(fontSize: 11),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  AccessibleButton(
+                    label: _fuzzyMode
+                        ? 'ANALYSER LES DOUBLONS FLOUS'
+                        : 'ANALYSER LES DOUBLONS',
+                    icon: Icons.search,
+                    onPressed: _busy ? null : _scanDuplicates,
+                    tooltip: _fuzzyMode
+                        ? 'Rechercher des noms proches avec score et tailles réelles'
+                        : 'Rechercher des fichiers identiques par SHA-256',
+                  ),
+                  AccessibleButton(
+                    label: tr('ANNULER L’ANALYSE'),
+                    icon: Icons.stop_circle,
+                    filled: false,
+                    tooltip: _fuzzyMode
+                        ? 'Arrêter l’analyse floue en cours'
+                        : 'Annulation non disponible pour le mode hash',
+                    onPressed: _busy ? _cancelDuplicatesScan : null,
+                  ),
+                ],
               ),
               const SizedBox(height: 12),
               Text(
@@ -931,7 +1058,15 @@ class _ToolsScreenState extends State<ToolsScreen> {
               else
                 ..._visibleDuplicates.map((map) {
                   final paths = List<String>.from(map['paths'] as List? ?? []);
+                  final names = List<String>.from(map['names'] as List? ?? []);
                   final first = paths.isEmpty ? '' : paths.first;
+                  final score = _fuzzyMode
+                      ? scoreLabel(groupSimilarity(names))
+                      : null;
+                  final sizes = List<int>.from(
+                    (map['sizes'] as List?)?.map((v) => (v as num).toInt()) ??
+                        <int>[],
+                  );
                   return AccessibleCheckboxTile(
                     value: paths.any(_selected.contains),
                     onChanged: (checked) => setState(() {
@@ -943,8 +1078,11 @@ class _ToolsScreenState extends State<ToolsScreen> {
                         }
                       }
                     }),
-                    title: '${map['count'] ?? paths.length} doublons',
-                    subtitle: '${formatBytes((map['size'] as num?)?.toInt() ?? 0)} · $first',
+                    title: '${map['count'] ?? paths.length} doublons'
+                        '${score == null ? '' : ' · similarité $score'}',
+                    subtitle: sizes.isEmpty
+                        ? '${formatBytes((map['size'] as num?)?.toInt() ?? 0)} · $first'
+                        : '${sizes.map(formatBytes).join(' · ')} · $first',
                     icon: Icons.copy_all,
                   );
                 }),

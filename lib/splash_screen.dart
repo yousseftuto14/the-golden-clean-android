@@ -79,17 +79,9 @@ class _GoldenSplashScreenState extends State<GoldenSplashScreen> {
               textAlign: TextAlign.center,
               style: TextStyle(color: AppColors.primary(context), fontSize: 14),
             ),
-            const SizedBox(height: 34),
-            SizedBox(
-              width: 150,
-              child: LinearProgressIndicator(
-                minHeight: 4,
-                backgroundColor: AppColors.goldLight(context),
-                valueColor:
-                    AlwaysStoppedAnimation<Color>(AppColors.gold(context)),
-              ),
-            ),
-            const SizedBox(height: 20),
+            // Hauteur fixe, aucune barre de progression : rien ne se décale
+            // entre le premier frame et la stabilisation de l'interface.
+            const SizedBox(height: 54),
             Text(
               'Version ${AppConfig.version}',
               style: TextStyle(color: AppColors.ink(context), fontSize: 11),

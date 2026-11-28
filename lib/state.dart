@@ -7,3 +7,7 @@ final ValueNotifier<String> updateStatusNotifier =
 /// Verrou global : évite deux dialogues ou deux téléchargements simultanés
 /// (vérification automatique + bouton manuel).
 final ValueNotifier<bool> updateBusy = ValueNotifier<bool>(false);
+
+/// Demande d'ouverture d'un onglet (minuteur « nettoyer maintenant »).
+/// Aucun nettoyage n'est déclenché : seul l'affichage change.
+final ValueNotifier<int?> requestedTabIndex = ValueNotifier<int?>(null);

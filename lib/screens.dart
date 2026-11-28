@@ -4,13 +4,16 @@ import 'package:flutter/material.dart';
 import 'clean_calendar.dart';
 import 'clean_history.dart';
 import 'clean_profiles.dart';
+import 'accessibility_guide.dart';
 import 'config.dart';
+import 'dashboard_order.dart';
 import 'freed_chart.dart';
 import 'html_report.dart';
 import 'i18n.dart';
 import 'models.dart';
 import 'permissions.dart';
 import 'services.dart';
+import 'session_timer.dart';
 import 'state.dart';
 import 'theme.dart';
 import 'ui_kit.dart';
@@ -55,120 +58,195 @@ class _DashboardScreenState extends State<DashboardScreen> {
   @override
   Widget build(BuildContext context) {
     final usedStorage = (_stats.totalStorage - _stats.freeStorage).clamp(0, 1 << 60);
+    // Cartes réelles, une seule fois chacune : l'ordre ne peut pas en perdre.
+    final cards = <String, Widget>{
+      'session': SectionCard(
+        title: tr('Minuteur de session'),
+        icon: Icons.timer,
+        child: const SessionTimerCard(),
+      ),
+      'update': ValueListenableBuilder<String>(
+        valueListenable: updateStatusNotifier,
+        builder: (context, status, _) => SectionCard(
+          title: 'Mise à jour automatique',
+          icon: Icons.system_update,
+          child: Row(
+            children: [
+              Icon(Icons.check_circle, color: AppColors.mint(context), size: 18),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  status,
+                  style: TextStyle(fontSize: 13, color: AppColors.ink(context)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      'performance': SectionCard(
+        title: tr('Performance en direct'),
+        icon: Icons.speed,
+        child: Column(
+          children: [
+            MetricBar(
+              label: 'Processeur',
+              percent: _stats.cpuPercent,
+              color: AppColors.primary(context),
+              trailing: '${_stats.cpuPercent.toStringAsFixed(0)} %',
+            ),
+            MetricBar(
+              label: 'Mémoire RAM',
+              percent: _stats.memoryPercent,
+              color: AppColors.sky(context),
+              trailing: '${_stats.memoryPercent.toStringAsFixed(0)} %',
+            ),
+            const SizedBox(height: 4),
+            Sparkline(values: _cpuHistory, color: AppColors.primary(context)),
+          ],
+        ),
+      ),
+      'network': SectionCard(
+        title: 'Réseau & batterie',
+        icon: Icons.network_cell,
+        child: GridView.count(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          crossAxisCount: 2,
+          mainAxisSpacing: 12,
+          crossAxisSpacing: 12,
+          childAspectRatio: 1.35,
+          children: [
+            StatTile(
+              label: 'Reçu',
+              value: formatBytes(_stats.rxBytes),
+              icon: Icons.download,
+              color: AppColors.sky(context),
+            ),
+            StatTile(
+              label: 'Envoyé',
+              value: formatBytes(_stats.txBytes),
+              icon: Icons.upload,
+              color: AppColors.mint(context),
+            ),
+            StatTile(
+              label: 'Batterie',
+              value: _stats.batteryPercent < 0
+                  ? '—'
+                  : '${_stats.batteryPercent.toStringAsFixed(0)} %',
+              icon: Icons.battery_std,
+              color: Colors.amber,
+              subtitle: _stats.isCharging ? 'En charge' : 'Sur batterie',
+            ),
+            StatTile(
+              label: 'Version',
+              value: _stats.versionName.isEmpty
+                  ? AppConfig.version
+                  : _stats.versionName,
+              icon: Icons.info_outline,
+              color: AppColors.primary(context),
+            ),
+          ],
+        ),
+      ),
+      'storage': SectionCard(
+        title: 'Stockage interne',
+        icon: Icons.storage,
+        child: MetricBar(
+          label: 'Espace utilisé',
+          percent: _stats.totalStorage > 0
+              ? usedStorage * 100 / _stats.totalStorage
+              : 0,
+          color: AppColors.mint(context),
+          trailing: '${formatBytes(usedStorage)} / ${formatBytes(_stats.totalStorage)}',
+        ),
+      ),
+    };
+    // Hauteurs fixes : les positions des cartes ne bougent pas quand les
+    // statistiques ou le compte à rebours se mettent à jour.
+    const heights = <String, double>{
+      'session': 470,
+      'update': 190,
+      'performance': 310,
+      'network': 500,
+      'storage': 210,
+    };
     return RefreshIndicator(
       onRefresh: _refresh,
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          const _BrandHeader(),
-          ValueListenableBuilder<String>(
-            valueListenable: updateStatusNotifier,
-            builder: (context, status, _) => SectionCard(
-              title: 'Mise à jour automatique',
-              icon: Icons.system_update,
-              child: Row(
-                children: [
-                  Icon(Icons.check_circle, color: AppColors.mint(context), size: 18),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      status,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: AppColors.ink(context),
-                      ),
+      child: ValueListenableBuilder<List<String>>(
+        valueListenable: DashboardOrderSettings.order,
+        builder: (context, order, _) {
+          return ReorderableListView(
+            padding: const EdgeInsets.all(16),
+            buildDefaultDragHandles: false,
+            onReorder: (oldIndex, newIndex) {
+              // Les deux premières entrées ne sont pas des cartes : on ignore
+              // tout déplacement qui les concernerait.
+              if (oldIndex < 2 || newIndex < 2) return;
+              final from = oldIndex - 2;
+              final to = (newIndex > oldIndex ? newIndex - 1 : newIndex) - 2;
+              if (from == to) return;
+              HapticSettings.light();
+              final next = List<String>.from(order);
+              final moved = next.removeAt(from);
+              next.insert(to, moved);
+              DashboardOrderSettings.setOrder(next);
+            },
+            children: [
+              const _BrandHeader(key: ValueKey('brand')),
+              SectionCard(
+                key: const ValueKey('order_controls'),
+                title: tr('Ordre du tableau de bord'),
+                icon: Icons.reorder,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      tr('Long-appui puis glisser, ou boutons Monter/Descendre. '
+                          'L’ordre est conservé sur cet appareil.'),
+                      style: TextStyle(fontSize: 12, color: AppColors.muted(context)),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 10),
+                    AccessibleButton(
+                      label: tr('RÉINITIALISER L’ORDRE'),
+                      icon: Icons.restart_alt,
+                      filled: false,
+                      tooltip: 'Replacer les cartes dans leur ordre d’origine',
+                      onPressed: () {
+                        HapticSettings.tap();
+                        DashboardOrderSettings.reset();
+                      },
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ),
-          SectionCard(
-            title: tr('Performance en direct'),
-            icon: Icons.speed,
-            child: Column(
-              children: [
-                MetricBar(
-                  label: 'Processeur',
-                  percent: _stats.cpuPercent,
-                  color: AppColors.primary(context),
-                  trailing: '${_stats.cpuPercent.toStringAsFixed(0)} %',
+              for (var i = 0; i < order.length; i++)
+                DashboardCardFrame(
+                  key: ValueKey(order[i]),
+                  id: order[i],
+                  height: heights[order[i]] ?? 260,
+                  card: cards[order[i]] ?? const SizedBox.shrink(),
+                  index: i,
+                  listIndex: i + 2,
+                  total: order.length,
+                  onReorder: (to) {
+                    HapticSettings.light();
+                    final next = List<String>.from(order);
+                    final moved = next.removeAt(i);
+                    next.insert(to, moved);
+                    DashboardOrderSettings.setOrder(next);
+                  },
                 ),
-                MetricBar(
-                  label: 'Mémoire RAM',
-                  percent: _stats.memoryPercent,
-                  color: AppColors.sky(context),
-                  trailing: '${_stats.memoryPercent.toStringAsFixed(0)} %',
-                ),
-                const SizedBox(height: 4),
-                Sparkline(values: _cpuHistory, color: AppColors.primary(context)),
-              ],
-            ),
-          ),
-          SectionCard(
-            title: 'Réseau & batterie',
-            icon: Icons.network_cell,
-            child: GridView.count(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              crossAxisCount: 2,
-              mainAxisSpacing: 12,
-              crossAxisSpacing: 12,
-              childAspectRatio: 1.35,
-              children: [
-                StatTile(
-                  label: 'Reçu',
-                  value: formatBytes(_stats.rxBytes),
-                  icon: Icons.download,
-                  color: AppColors.sky(context),
-                ),
-                StatTile(
-                  label: 'Envoyé',
-                  value: formatBytes(_stats.txBytes),
-                  icon: Icons.upload,
-                  color: AppColors.mint(context),
-                ),
-                StatTile(
-                  label: 'Batterie',
-                  value: _stats.batteryPercent < 0
-                      ? '—'
-                      : '${_stats.batteryPercent.toStringAsFixed(0)} %',
-                  icon: Icons.battery_std,
-                  color: Colors.amber,
-                  subtitle: _stats.isCharging ? 'En charge' : 'Sur batterie',
-                ),
-                StatTile(
-                  label: 'Version',
-                  value: _stats.versionName.isEmpty
-                      ? AppConfig.version
-                      : _stats.versionName,
-                  icon: Icons.info_outline,
-                  color: AppColors.primary(context),
-                ),
-              ],
-            ),
-          ),
-          SectionCard(
-            title: 'Stockage interne',
-            icon: Icons.storage,
-            child: MetricBar(
-              label: 'Espace utilisé',
-              percent: _stats.totalStorage > 0
-                  ? usedStorage * 100 / _stats.totalStorage
-                  : 0,
-              color: AppColors.mint(context),
-              trailing:
-                  '${formatBytes(usedStorage)} / ${formatBytes(_stats.totalStorage)}',
-            ),
-          ),
-        ],
+            ],
+          );
+        },
       ),
     );
   }
 }
 
 class _BrandHeader extends StatelessWidget {
-  const _BrandHeader();
+  const _BrandHeader({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -1419,6 +1497,18 @@ class AboutScreen extends StatefulWidget {
 class _AboutScreenState extends State<AboutScreen> {
   String _settingsMessage = '';
   String _reportMessage = '';
+  List<String> _versionHistory = <String>[];
+
+  @override
+  void initState() {
+    super.initState();
+    // Chargé avant l'affichage de la carte : aucun FutureBuilder ne change la
+    // hauteur de l'écran À propos après le premier frame.
+    StatsService.getVersionHistory().then((lines) {
+      if (!mounted) return;
+      setState(() => _versionHistory = lines);
+    });
+  }
 
   Future<void> _exportReport() async {
     HapticSettings.tap();
@@ -1894,36 +1984,61 @@ class _AboutScreenState extends State<AboutScreen> {
             ],
           ),
         ),
-        const PermissionsCard(),
-        FutureBuilder<List<String>>(
-          future: StatsService.getVersionHistory(),
-          builder: (context, snapshot) {
-            final lines = snapshot.data ?? <String>[];
-            return SectionCard(
-              title: tr('Historique des versions'),
-              icon: Icons.history,
-              child: lines.isEmpty
-                  ? const Text(
-                      'Aucune version enregistrée pour le moment.',
-                      style: TextStyle(fontSize: 13),
-                    )
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: lines.map((line) {
-                        final parts = line.split('|');
-                        final date = parts.first;
-                        final version = parts.length > 1 ? parts.last : '';
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 6),
-                          child: Text(
-                            '$date · v$version',
-                            style: const TextStyle(fontSize: 13),
-                          ),
-                        );
-                      }).toList(),
+        SectionCard(
+          title: tr('Guide d’accessibilité'),
+          icon: Icons.accessibility_new,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                tr('Android empêche une application d’activer elle-même son '
+                    'service d’accessibilité ou de retirer le badge « application '
+                    'restreinte ». Aucun contournement n’est tenté : voici la '
+                    'procédure officielle et l’état réel du service.'),
+                style: const TextStyle(fontSize: 12),
+              ),
+              const SizedBox(height: 12),
+              AccessibleButton(
+                label: tr('OUVRIR LE GUIDE'),
+                icon: Icons.help_outline,
+                filled: false,
+                tooltip: 'Lire le guide FR/AR et vérifier l’état réel du service',
+                onPressed: () {
+                  HapticSettings.tap();
+                  Navigator.of(context).push<void>(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const AccessibilityGuideScreen(),
                     ),
-            );
-          },
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+        const PermissionsCard(),
+        SectionCard(
+          title: tr('Historique des versions'),
+          icon: Icons.history,
+          child: _versionHistory.isEmpty
+              ? const Text(
+                  'Aucune version enregistrée pour le moment.',
+                  style: TextStyle(fontSize: 13),
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: _versionHistory.map((line) {
+                    final parts = line.split('|');
+                    final date = parts.first;
+                    final version = parts.length > 1 ? parts.last : '';
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Text(
+                        '$date · v$version',
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    );
+                  }).toList(),
+                ),
         ),
         SectionCard(
           title: tr('Ce que fait cette version'),

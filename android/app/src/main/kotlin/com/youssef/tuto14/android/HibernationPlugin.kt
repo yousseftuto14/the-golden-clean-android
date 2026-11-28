@@ -3,6 +3,7 @@ package com.youssef.tuto14.android
 import android.Manifest
 import android.app.ActivityManager
 import android.app.AppOpsManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -83,6 +84,19 @@ class HibernationPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             }
             "openAccessibilitySettings" -> safe(result, "openAccessibilitySettings") {
                 startSettings(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+            // Tente d'ouvrir la fiche du service ; Android peut ignorer ces
+            // extras et afficher seulement la liste : l'utilisateur est
+            // alors invité à chercher le service manuellement.
+            "openAccessibilityServiceSettings" -> safe(result, "openAccessibilityServiceSettings") {
+                val component = ComponentName(
+                    context,
+                    GoldenCleanAccessibilityService::class.java,
+                ).flattenToString()
+                val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                intent.putExtra(":settings:fragment_args_key", component)
+                intent.putExtra("android.intent.extra.COMPONENT_NAME", component)
+                startSettings(intent)
             }
             "forceStopPackages" -> safe(result, "forceStopPackages") {
                 forceStop(call.argument<List<String>>("packages") ?: emptyList())

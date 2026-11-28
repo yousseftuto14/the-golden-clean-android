@@ -243,6 +243,17 @@ class HibernationService {
     }
   }
 
+  /// Tente d'ouvrir la fiche du service. Android peut n'ouvrir que la liste :
+  /// le guide d'accessibilité l'indique alors honnêtement à l'utilisateur.
+  static Future<bool> openAccessibilityServiceSettings() async {
+    try {
+      return await _channel.invokeMethod<bool>('openAccessibilityServiceSettings') ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<bool> openUsageAccessSettings() async {
     try {
       return await _channel.invokeMethod<bool>('openUsageAccessSettings') ??

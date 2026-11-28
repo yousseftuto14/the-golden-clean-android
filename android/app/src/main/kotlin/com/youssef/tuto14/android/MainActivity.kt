@@ -19,6 +19,8 @@ class MainActivity : FlutterActivity() {
         flutterEngine.plugins.add(PermissionPlugin())
         // Hibernation best-effort des applications en arrière-plan.
         flutterEngine.plugins.add(HibernationPlugin())
+        // Comparateur SAF à deux arbre, sur un canal dédié (nouveau).
+        flutterEngine.plugins.add(FolderComparePlugin())
         requestNotificationPermission()
     }
 

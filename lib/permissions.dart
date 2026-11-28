@@ -119,6 +119,18 @@ class PermissionService {
     }
   }
 
+  /// Demande POST_NOTIFICATIONS uniquement quand c'est nécessaire (Android 13+).
+  /// Aucune demande automatique au démarrage du minuteur : l'action vient de
+  /// l'utilisateur via le guide d'accessibilité ou la carte du tableau de bord.
+  static Future<bool> requestNotifications() async {
+    try {
+      return await _channel.invokeMethod<bool>('requestNotifications') ?? false;
+    } catch (e) {
+      debugPrint('requestNotifications: $e');
+      return false;
+    }
+  }
+
   /// Ouvre les réglages système (jamais une demande d'autorisation).
   static Future<bool> openPermissionSettings(PermissionKind kind) async {
     if (kind == PermissionKind.legacyStorage) return false;
@@ -137,6 +149,7 @@ class PermissionService {
 String _stateLabel(String state) => switch (state) {
       'granted' => 'Accordée',
       'denied' => 'Non accordée',
+      'loading' => 'Lecture en cours…',
       _ => 'Non applicable sur cet appareil',
     };
 
@@ -150,17 +163,31 @@ class PermissionsCard extends StatefulWidget {
 }
 
 class _PermissionsCardState extends State<PermissionsCard> {
-  late Future<PermissionStatuses> _future;
+  // Valeur initiale explicite « en cours » : même nombre de lignes avant et
+  // après la lecture, donc aucune variations de hauteur après le premier frame.
+  PermissionStatuses _statuses = const PermissionStatuses(
+    sdk: 0,
+    notifications: 'loading',
+    allFiles: 'loading',
+    legacyStorage: 'loading',
+    installUnknown: 'loading',
+  );
 
   @override
   void initState() {
     super.initState();
-    _future = PermissionService.getPermissionStatuses();
+    PermissionService.getPermissionStatuses().then((value) {
+      if (!mounted) return;
+      setState(() => _statuses = value);
+    });
   }
 
   void _reload() {
     HapticSettings.tap();
-    setState(() => _future = PermissionService.getPermissionStatuses());
+    PermissionService.getPermissionStatuses().then((value) {
+      if (!mounted) return;
+      setState(() => _statuses = value);
+    });
   }
 
   Future<void> _open(PermissionKind kind) async {
@@ -183,46 +210,34 @@ class _PermissionsCardState extends State<PermissionsCard> {
     return SectionCard(
       title: 'Autorisations Android',
       icon: Icons.admin_panel_settings,
-      child: FutureBuilder<PermissionStatuses>(
-        future: _future,
-        builder: (context, snapshot) {
-          if (!snapshot.hasData) {
-            return const Padding(
-              padding: EdgeInsets.all(12),
-              child: Center(child: CircularProgressIndicator()),
-            );
-          }
-          final statuses = snapshot.data!;
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Android SDK ${statuses.sdk}. États lus dans le système, '
-                'jamais supposés. Aucune autorisation n’est demandée '
-                'automatiquement depuis cet écran.',
-                style: TextStyle(fontSize: 12, color: AppColors.muted(context)),
-              ),
-              const SizedBox(height: 12),
-              for (final kind in PermissionKind.values) ...[
-                _PermissionRow(
-                  kind: kind,
-                  state: statuses.stateFor(kind),
-                  onOpen: kind == PermissionKind.legacyStorage
-                      ? null
-                      : () => _open(kind),
-                ),
-                const SizedBox(height: 10),
-              ],
-              AccessibleButton(
-                label: 'ACTUALISER LES ÉTATS',
-                icon: Icons.refresh,
-                filled: false,
-                tooltip: 'Relire les autorisations auprès d’Android',
-                onPressed: _reload,
-              ),
-            ],
-          );
-        },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            _statuses.sdk == 0
+                ? 'Lecture des états réels auprès d’Android…'
+                : 'Android SDK ${_statuses.sdk}. États lus dans le système, '
+                    'jamais supposés. Aucune autorisation n’est demandée '
+                    'automatiquement depuis cet écran.',
+            style: TextStyle(fontSize: 12, color: AppColors.muted(context)),
+          ),
+          const SizedBox(height: 12),
+          for (final kind in PermissionKind.values) ...[
+            _PermissionRow(
+              kind: kind,
+              state: _statuses.stateFor(kind),
+              onOpen: kind == PermissionKind.legacyStorage ? null : () => _open(kind),
+            ),
+            const SizedBox(height: 10),
+          ],
+          AccessibleButton(
+            label: 'ACTUALISER LES ÉTATS',
+            icon: Icons.refresh,
+            filled: false,
+            tooltip: 'Relire les autorisations auprès d’Android',
+            onPressed: _reload,
+          ),
+        ],
       ),
     );
   }

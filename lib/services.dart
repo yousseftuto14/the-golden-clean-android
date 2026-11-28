@@ -24,6 +24,7 @@ class ToolScanResult {
   final int skipped;
   final bool truncated;
   final bool hasAccess;
+  final bool cancelled;
   final String? error;
 
   const ToolScanResult({
@@ -33,6 +34,7 @@ class ToolScanResult {
     required this.truncated,
     required this.hasAccess,
     required this.error,
+    this.cancelled = false,
   });
 
   factory ToolScanResult.failure(String message) => ToolScanResult(
@@ -292,6 +294,7 @@ class StatsService {
       skipped: (map['skipped'] as num?)?.toInt() ?? 0,
       truncated: map['truncated'] == true,
       hasAccess: map['hasAccess'] == true,
+      cancelled: map['cancelled'] == true,
       error: _errorText(map['error']),
     );
   }
@@ -308,6 +311,60 @@ class StatsService {
     } catch (e) {
       debugPrint('scanDuplicates: $e');
       return ToolScanResult.failure('Analyse des doublons impossible : $e');
+    }
+  }
+
+  /// Doublons flous (noms proches, Levenshtein côté natif). Le mode hash
+  /// reste disponible via scanDuplicates().
+  static Future<ToolScanResult> scanFuzzyDuplicates() async {
+    try {
+      return _parseScan(
+        await _channel.invokeMapMethod<dynamic, dynamic>('scanFuzzyDuplicates'),
+      );
+    } on PlatformException catch (e) {
+      return ToolScanResult.failure(
+        e.message ?? 'Analyse des doublons flous impossible.',
+      );
+    } catch (e) {
+      debugPrint('scanFuzzyDuplicates: $e');
+      return ToolScanResult.failure('Analyse des doublons flous impossible : $e');
+    }
+  }
+
+  static Future<bool> cancelFuzzyScan() async {
+    try {
+      return await _channel.invokeMethod<bool>('cancelFuzzyScan') ?? false;
+    } catch (e) {
+      debugPrint('cancelFuzzyScan: $e');
+      return false;
+    }
+  }
+
+  /// Notification locale du minuteur : canal distinct de celui des mises à jour.
+  static Future<bool> showSessionNotification(String title, String body) async {
+    try {
+      return await _channel.invokeMethod<bool>('showSessionNotification', {
+            'title': title,
+            'body': body,
+          }) ??
+          false;
+    } catch (e) {
+      debugPrint('showSessionNotification: $e');
+      return false;
+    }
+  }
+
+  /// Écrit un événement dans le Journal, sans rien supprimer.
+  static Future<bool> logEvent(String action, String detail) async {
+    try {
+      return await _channel.invokeMethod<bool>('logEvent', {
+            'action': action,
+            'detail': detail,
+          }) ??
+          false;
+    } catch (e) {
+      debugPrint('logEvent: $e');
+      return false;
     }
   }
 

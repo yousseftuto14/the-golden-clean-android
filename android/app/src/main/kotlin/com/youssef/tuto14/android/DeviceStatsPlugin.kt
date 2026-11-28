@@ -15,6 +15,8 @@ import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.os.StatFs
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
@@ -31,6 +33,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Résultat réel d'un nettoyage : octets mesurés, fichiers, et détail par catégorie. */
 data class CleanOutcome(
@@ -45,6 +48,9 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private var progressSink: EventChannel.EventSink? = null
     private lateinit var context: Context
     private val executor = Executors.newSingleThreadExecutor()
+    private val scanExecutor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val fuzzyCancel = AtomicBoolean(false)
     private var lastScan: MutableMap<String, List<File>> = mutableMapOf()
     private val logFile: File
         get() = File(context.filesDir, "clean_log.txt")
@@ -75,13 +81,17 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         progressChannel = null
         progressSink = null
         executor.shutdown()
+        scanExecutor.shutdown()
     }
 
-    /** Progression honnête : nombre réel de fichiers examinés, jamais un pourcentage inventé. */
+    /** Progression honnête : nombre réel de fichiers examinés, jamais un pourcentage inventé.
+     *  Le sink EventChannel est toujours notifié sur le thread principal. */
     private fun emitProgress(done: Int, phase: String) {
-        try {
-            progressSink?.success(mapOf("phase" to phase, "done" to done))
-        } catch (_: Exception) {
+        mainHandler.post {
+            try {
+                progressSink?.success(mapOf("phase" to phase, "done" to done))
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -143,6 +153,39 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             "installApk" -> result.success(installApk(call.argument<String>("path")))
             "openUrl" -> result.success(openUrl(call.argument<String>("url")))
             "scanDuplicates" -> safeCall(result, "scanDuplicates") { scanDuplicates() }
+            // Analyse floue sur un thread dédié : la progression est visible et
+            // l'annulation peut réellement être reçue pendant la lecture.
+            "scanFuzzyDuplicates" -> scanExecutor.execute {
+                val outcome = try {
+                    scanFuzzyDuplicates()
+                } catch (e: SecurityException) {
+                    mapOf<String, Any?>(
+                        "items" to emptyList<Any>(), "scanned" to 0, "skipped" to 0,
+                        "truncated" to false, "hasAccess" to false, "cancelled" to false,
+                        "error" to (e.message ?: "Accès refusé pendant l'analyse floue."),
+                    )
+                } catch (e: Exception) {
+                    mapOf<String, Any?>(
+                        "items" to emptyList<Any>(), "scanned" to 0, "skipped" to 0,
+                        "truncated" to false, "hasAccess" to false, "cancelled" to false,
+                        "error" to (e.message ?: "Analyse floue impossible."),
+                    )
+                }
+                mainHandler.post { result.success(outcome) }
+            }
+            "cancelFuzzyScan" -> result.success(cancelFuzzyScan())
+            "showSessionNotification" -> result.success(
+                showSessionNotification(
+                    call.argument<String>("title") ?: "The Golden Clean",
+                    call.argument<String>("body") ?: "",
+                )
+            )
+            "logEvent" -> result.success(
+                logEvent(
+                    call.argument<String>("action") ?: "INFO",
+                    call.argument<String>("detail") ?: "",
+                )
+            )
             "scanLargeFiles" -> safeCall(result, "scanLargeFiles") { scanLargeFiles() }
             "deletePaths" -> safeCall(result, "deletePaths") {
                 deletePaths(call.argument<List<String>>("paths") ?: emptyList())
@@ -729,6 +772,212 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             "hasAccess" to true,
             "error" to null,
         )
+    }
+
+    // ---------- Doublons flous : noms proches, sans toucher au mode hash ----------
+
+    private data class FuzzyCandidate(
+        val file: File,
+        val normalized: String,
+        val extension: String,
+    )
+
+    private fun normalizedName(name: String): String {
+        var value = name.lowercase(Locale.ROOT)
+        value = value.replace(Regex("""[_\u00a0]+"""), " ")
+        // Même règle que le helper Dart : extension intacte, base normalisée.
+        val dot = value.lastIndexOf('.')
+        val base = if (dot > 0) value.substring(0, dot) else value
+        val extension = if (dot > 0) value.substring(dot) else ""
+        var normalized = base
+        normalized = normalized.replace(Regex("""\s*\(\s*\d+\s*\)\s*"""), " ")
+        normalized = normalized.replace(Regex("""\s*\[\s*\d+\s*\]\s*"""), " ")
+        normalized = normalized.replace(
+            Regex("""\s*[-–—]?\s*(copie|copy|copia|kopya)\s*\d*\s*$"""),
+            " ",
+        )
+        normalized = normalized.replace(Regex("""\s*[-–—]\s*(copie|copy)\b.*$"""), " ")
+        return normalized.replace(Regex("""\s+"""), " ").trim() + extension
+    }
+
+    /** Levenshtein exact, borné à 120 caractères pour garder la réponse rapide. */
+    private fun levenshtein(first: String, second: String): Int {
+        val a = first.take(120)
+        val b = second.take(120)
+        if (a == b) return 0
+        var previous = IntArray(b.length + 1) { it }
+        var current = IntArray(b.length + 1)
+        for (i in 1..a.length) {
+            current[0] = i
+            for (j in 1..b.length) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                current[j] = minOf(current[j - 1] + 1, previous[j] + 1, previous[j - 1] + cost)
+            }
+            val swap = previous
+            previous = current
+            current = swap
+        }
+        return previous[b.length]
+    }
+
+    private fun nameSimilarity(a: String, b: String): Double {
+        val longest = maxOf(a.length, b.length)
+        if (longest == 0) return 1.0
+        return (1.0 - levenshtein(a, b).toDouble() / longest.toDouble()).coerceIn(0.0, 1.0)
+    }
+
+    private fun cancelFuzzyScan(): Boolean {
+        fuzzyCancel.set(true)
+        return true
+    }
+
+    private fun scanFuzzyDuplicates(): Map<String, Any?> {
+        if (!hasStorageAccess()) {
+            return mapOf(
+                "items" to emptyList<Any>(),
+                "scanned" to 0,
+                "skipped" to 0,
+                "truncated" to false,
+                "hasAccess" to false,
+                "cancelled" to false,
+                "error" to storageAccessMessage,
+            )
+        }
+        fuzzyCancel.set(false)
+        val buckets = HashMap<String, MutableList<MutableList<FuzzyCandidate>>>()
+        val groups = mutableListOf<MutableList<FuzzyCandidate>>()
+        var scanned = 0
+        var skipped = 0
+        var truncated = false
+        var cancelled = false
+
+        outer@ for (root in publicRoots()) {
+            for (file in root.walkTopDown().maxDepth(4)) {
+                if (fuzzyCancel.get()) {
+                    cancelled = true
+                    break@outer
+                }
+                if (!file.isFile) continue
+                if (scanned >= MAX_FILES_SCANNED) {
+                    truncated = true
+                    break@outer
+                }
+                val size = try { file.length() } catch (e: Exception) { skipped++; continue }
+                if (size < MIN_DUPLICATE_BYTES || size > MAX_DUPLICATE_BYTES) continue
+                if (isWhitelisted(file.absolutePath)) continue
+                val normalized = normalizedName(file.name)
+                if (normalized.length < 3) continue
+                val extension = file.name.substringAfterLast('.', "")
+                val candidate = FuzzyCandidate(file, normalized, extension)
+                val key = normalized.take(10) + "|" + extension
+                val bucket = buckets.getOrPut(key) { mutableListOf() }
+                var target: MutableList<FuzzyCandidate>? = null
+                for (group in bucket.takeLast(12)) {
+                    for (member in group) {
+                        val memberSize = try { member.file.length() } catch (e: Exception) { 0L }
+                        val ratio = if (memberSize > 0 && size > 0) {
+                            maxOf(memberSize, size).toDouble() / minOf(memberSize, size).toDouble()
+                        } else {
+                            Double.MAX_VALUE
+                        }
+                        if (ratio <= 1.3 && nameSimilarity(member.normalized, normalized) >= 0.80) {
+                            target = group
+                            break
+                        }
+                    }
+                    if (target != null) break
+                }
+                if (target != null && target!!.size < MAX_PATHS_PER_GROUP) {
+                    target!!.add(candidate)
+                } else {
+                    if (target != null) truncated = true
+                    val group = mutableListOf(candidate)
+                    bucket.add(group)
+                    groups.add(group)
+                }
+                scanned++
+                if (scanned % 25 == 0) emitProgress(scanned, "doublons flous")
+            }
+        }
+        emitProgress(scanned, "doublons flous")
+        val items = groups
+            .filter { it.size > 1 }
+            .map { group ->
+                var lowest = 1.0
+                for (i in group.indices) {
+                    for (j in i + 1 until group.indices.last + 1) {
+                        lowest = minOf(lowest, nameSimilarity(group[i].normalized, group[j].normalized))
+                    }
+                }
+                mapOf(
+                    "names" to group.map { it.file.name },
+                    "paths" to group.map { it.file.absolutePath },
+                    "sizes" to group.map { it.file.length() },
+                    "size" to (group.firstOrNull()?.file?.length() ?: 0L),
+                    "count" to group.size,
+                    "score" to lowest,
+                    "modified" to (group.firstOrNull()?.file?.lastModified() ?: 0L),
+                )
+            }
+            .sortedByDescending { it["score"] as Double }
+            .take(MAX_DUPLICATE_GROUPS)
+        return mapOf(
+            "items" to items,
+            "scanned" to scanned,
+            "skipped" to skipped,
+            "truncated" to truncated,
+            "hasAccess" to true,
+            "cancelled" to cancelled,
+            "error" to null,
+        )
+    }
+
+    // ---------- Minuteur de session : notification locale et journal ----------
+
+    private fun showSessionNotification(title: String, body: String): Boolean {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(
+                context,
+                android.Manifest.permission.POST_NOTIFICATIONS,
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return false
+        }
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val channelId = "youssef_tuto14_session"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager.getNotificationChannel(channelId) == null) {
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    channelId,
+                    "Fin de session The Golden Clean",
+                    NotificationManager.IMPORTANCE_DEFAULT,
+                ).apply { description = "Aucune action automatique, aucun nettoyage lancé seul." }
+            )
+        }
+        val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)
+        val pending = if (intent != null) {
+            PendingIntent.getActivity(
+                context,
+                2004,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        } else {
+            null
+        }
+        val builder = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setAutoCancel(true)
+        if (pending != null) builder.setContentIntent(pending)
+        manager.notify(2003, builder.build())
+        return true
+    }
+
+    private fun logEvent(action: String, detail: String): Boolean {
+        appendLog(action.take(40).replace("|", " ").replace("\n", " "), detail.take(400).replace("\n", " "))
+        return true
     }
 
     private fun scanLargeFiles(): Map<String, Any?> {

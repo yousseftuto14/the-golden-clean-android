@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.Settings
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
@@ -37,7 +38,8 @@ class PermissionPlugin :
     FlutterPlugin,
     MethodChannel.MethodCallHandler,
     ActivityAware,
-    PluginRegistry.ActivityResultListener {
+    PluginRegistry.ActivityResultListener,
+    PluginRegistry.RequestPermissionsResultListener {
 
     companion object {
         private const val CHANNEL = "com.youssef.tuto14/permissions"
@@ -45,6 +47,7 @@ class PermissionPlugin :
         private const val DENIED = "denied"
         private const val NOT_APPLICABLE = "not_applicable"
         private const val REQUEST_PICK_REMOVABLE_TREE = 3201
+        private const val REQUEST_NOTIFICATIONS = 2001
 
         // Whitelist stricte : seuls ces résidus sont candidats, jamais les
         // photos, vidéos ou documents personnels de l'utilisateur.
@@ -60,6 +63,7 @@ class PermissionPlugin :
     private lateinit var context: Context
     private var activityBinding: ActivityPluginBinding? = null
     private var pendingTreeResult: MethodChannel.Result? = null
+    private var pendingNotificationResult: MethodChannel.Result? = null
 
     private data class PendingDoc(
         val id: String,
@@ -89,6 +93,7 @@ class PermissionPlugin :
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
         activityBinding = binding
         binding.addActivityResultListener(this)
+        binding.addRequestPermissionsResultListener(this)
     }
 
     override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) {
@@ -101,15 +106,19 @@ class PermissionPlugin :
 
     override fun onDetachedFromActivity() {
         activityBinding?.removeActivityResultListener(this)
+        activityBinding?.removeRequestPermissionsResultListener(this)
         activityBinding = null
         pendingTreeResult?.error("CANCELLED", "Sélection interrompue.", null)
         pendingTreeResult = null
+        pendingNotificationResult?.success(false)
+        pendingNotificationResult = null
         resetScan()
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "getPermissionStatuses" -> result.success(statuses())
+            "requestNotifications" -> requestNotifications(result)
             "openPermissionSettings" -> result.success(
                 openSettings(call.argument<String>("kind"))
             )
@@ -130,6 +139,47 @@ class PermissionPlugin :
             )
             else -> result.notImplemented()
         }
+    }
+
+    /** Demande explicite et unique : jamais au lancement de l'application. */
+    private fun requestNotifications(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < 33) {
+            result.success(true)
+            return
+        }
+        if (ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+        ) {
+            result.success(true)
+            return
+        }
+        val activity = activityBinding?.activity
+        if (activity == null) {
+            result.error("NO_ACTIVITY", "Demande impossible sans activité.", null)
+            return
+        }
+        pendingNotificationResult = result
+        ActivityCompat.requestPermissions(
+            activity,
+            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+            REQUEST_NOTIFICATIONS,
+        )
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ): Boolean {
+        if (requestCode != REQUEST_NOTIFICATIONS) return false
+        val pending = pendingNotificationResult ?: return true
+        pendingNotificationResult = null
+        pending.success(
+            grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+        )
+        return true
     }
 
     private fun state(granted: Boolean): String = if (granted) GRANTED else DENIED
@@ -487,7 +537,9 @@ class PermissionPlugin :
             }
             // Un document ne peut être supprimé que s'il appartient à l'arbre
             // choisi par l'utilisateur : aucune suppression hors SAF.
-            if (!uri.toString().startsWith(tree.toString()) ||
+            // Préfixe strict : un document d'un autre arbre partageant le
+            // même début d'URI ne peut pas être supprimé.
+            if (!uri.toString().startsWith(tree.toString() + "/") ||
                 !DocumentsContract.isDocumentUri(context, uri)
             ) {
                 skipped++
