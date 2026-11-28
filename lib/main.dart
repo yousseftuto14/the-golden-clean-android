@@ -4,10 +4,12 @@ import 'package:flutter/material.dart';
 import 'config.dart';
 import 'screens.dart';
 import 'services.dart';
+import 'ui_kit.dart';
 import 'widgets.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await HapticSettings.load();
   runApp(const YoussefTuto14App());
 }
 
@@ -103,18 +105,30 @@ class _MainShellState extends State<MainShell> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return PopScope<bool>(
+      canPop: _index == 0,
+      onPopInvokedWithResult: (didPop, result) {
+        // Retour Android : on revient d'abord à l'accueil au lieu de quitter.
+        if (!didPop && _index != 0) {
+          HapticSettings.tap();
+          setState(() => _index = 0);
+        }
+      },
+      child: Scaffold(
       appBar: AppBar(
         title: const Text(AppConfig.appName),
         actions: [
-          IconButton(
-            tooltip: 'À propos',
+          AccessibleIconButton(
+            icon: Icons.info,
+            label: 'À propos et mises à jour',
             onPressed: () => setState(() => _index = 5),
-            icon: const Icon(Icons.info),
+            color: Colors.white,
           ),
         ],
       ),
-      body: IndexedStack(index: _index, children: _pages),
+      body: FocusTraversalGroup(
+        child: IndexedStack(index: _index, children: _pages),
+      ),
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: _index,
         onTap: (i) => setState(() => _index = i),
@@ -144,6 +158,7 @@ class _MainShellState extends State<MainShell> {
             label: 'À propos',
           ),
         ],
+      ),
       ),
     );
   }

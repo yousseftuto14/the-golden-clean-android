@@ -1,0 +1,257 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'widgets.dart';
+
+/// Taille minimale obligatoire pour toute cible tactile (Android / accessibilité).
+const double kMinTouchTarget = 48.0;
+
+/// Retour haptique discret, centralisé et désactivable par l'utilisateur.
+class HapticSettings {
+  HapticSettings._();
+
+  static final ValueNotifier<bool> enabled = ValueNotifier<bool>(true);
+
+  static Future<void> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    enabled.value = prefs.getBool('haptic_enabled') ?? true;
+  }
+
+  static Future<void> setEnabled(bool value) async {
+    enabled.value = value;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('haptic_enabled', value);
+  }
+
+  static void tap() {
+    if (enabled.value) {
+      HapticFeedback.selectionClick();
+    }
+  }
+
+  static void light() {
+    if (enabled.value) {
+      HapticFeedback.lightImpact();
+    }
+  }
+}
+
+/// Bouton-icône accessible : 48 dp, tooltip, Semantics, haptique.
+class AccessibleIconButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback? onPressed;
+  final Color? color;
+  final bool destructive;
+
+  const AccessibleIconButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    this.onPressed,
+    this.color,
+    this.destructive = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final resolved = destructive
+        ? const Color(0xFFD81B60)
+        : (color ?? kPrimary);
+    return Semantics(
+      button: true,
+      enabled: onPressed != null,
+      label: label,
+      child: IconButton(
+        tooltip: label,
+        constraints: const BoxConstraints(
+          minWidth: kMinTouchTarget,
+          minHeight: kMinTouchTarget,
+        ),
+        padding: EdgeInsets.zero,
+        iconSize: 22,
+        color: resolved,
+        onPressed: () {
+          HapticSettings.tap();
+          onPressed?.call();
+        },
+        icon: Icon(icon),
+      ),
+    );
+  }
+}
+
+/// Bouton d'action accessible avec libellé, icône et cible tactile >= 48 dp.
+class AccessibleButton extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final VoidCallback? onPressed;
+  final bool filled;
+  final bool destructive;
+  final bool busy;
+  final String? tooltip;
+
+  const AccessibleButton({
+    super.key,
+    required this.label,
+    required this.icon,
+    this.onPressed,
+    this.filled = true,
+    this.destructive = false,
+    this.busy = false,
+    this.tooltip,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final semanticLabel = tooltip ?? label;
+    final enabled = onPressed != null && !busy;
+    final background = destructive
+        ? const Color(0xFFD81B60)
+        : (filled ? kPrimary : Colors.white);
+    final foreground = (destructive || filled) ? Colors.white : kPrimary;
+
+    final style = filled || destructive
+        ? ElevatedButton.styleFrom(
+            backgroundColor: background,
+            disabledBackgroundColor: background.withAlpha(80),
+            foregroundColor: foreground,
+            minimumSize: const Size(72, kMinTouchTarget),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          )
+        : OutlinedButton.styleFrom(
+            foregroundColor: foreground,
+            side: BorderSide(color: kPrimary.withAlpha(90)),
+            minimumSize: const Size(72, kMinTouchTarget),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          );
+
+    final Widget button = busy
+        ? ElevatedButton(
+            onPressed: null,
+            style: style,
+            child: const SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+            ),
+          )
+        : filled || destructive
+            ? ElevatedButton.icon(
+                onPressed: onPressed,
+                style: style,
+                icon: Icon(icon, size: 20),
+                label: Text(label),
+              )
+            : OutlinedButton.icon(
+                onPressed: onPressed,
+                style: style,
+                icon: Icon(icon, size: 20),
+                label: Text(label),
+              );
+
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: semanticLabel,
+      child: Tooltip(message: semanticLabel, child: SizedBox(
+        height: kMinTouchTarget,
+        child: button,
+      )),
+    );
+  }
+}
+
+/// Case à cocher accessible : hauteur confortable, libellé et taille explicites.
+class AccessibleCheckboxTile extends StatelessWidget {
+  final bool value;
+  final ValueChanged<bool?>? onChanged;
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final Color iconColor;
+
+  const AccessibleCheckboxTile({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    this.iconColor = kSky,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      checked: value,
+      enabled: onChanged != null,
+      label: '$title. $subtitle',
+      child: Tooltip(
+        message: subtitle,
+        child: CheckboxListTile(
+          value: value,
+          onChanged: (v) {
+            HapticSettings.tap();
+            onChanged?.call(v);
+          },
+          activeColor: kPrimary,
+          secondary: Icon(icon, color: iconColor, size: 24),
+          title: Text(
+            title,
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+          ),
+          subtitle: Text(subtitle, style: const TextStyle(fontSize: 11)),
+          isThreeLine: true,
+        ),
+      ),
+    );
+  }
+}
+
+/// Interrupteur accessible (utilisé pour les réglages comme le haptique).
+class AccessibleSwitchTile extends StatelessWidget {
+  final bool value;
+  final ValueChanged<bool> onChanged;
+  final String title;
+  final String subtitle;
+  final IconData icon;
+
+  const AccessibleSwitchTile({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      checked: value,
+      label: '$title. $subtitle',
+      child: Tooltip(
+        message: subtitle,
+        child: SwitchListTile(
+          value: value,
+          onChanged: (v) {
+            HapticSettings.light();
+            onChanged(v);
+          },
+          activeColor: kPrimary,
+          secondary: Icon(icon, color: kPrimary, size: 24),
+          title: Text(title, style: const TextStyle(fontSize: 13)),
+          subtitle: Text(subtitle, style: const TextStyle(fontSize: 11)),
+        ),
+      ),
+    );
+  }
+}

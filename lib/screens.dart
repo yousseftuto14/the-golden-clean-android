@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'config.dart';
 import 'models.dart';
 import 'services.dart';
+import 'ui_kit.dart';
 import 'widgets.dart';
 
 /// Statut global des mises à jour, écrit par [MainShell] et affiché partout.
@@ -327,10 +328,8 @@ class _CleaningScreenState extends State<CleaningScreen> {
     setState(() {
       _hasAccess = access;
       _categories = list;
+      // Sécurité : aucune catégorie n'est cochée automatiquement.
       _selected.clear();
-      _selected.addAll(
-        list.where((c) => c.id != 'old_apks').map((c) => c.id),
-      );
       _scanning = false;
     });
   }
@@ -354,6 +353,46 @@ class _CleaningScreenState extends State<CleaningScreen> {
       _result = result;
     });
     await _prepare();
+  }
+
+  /// Résumé exact avant toute suppression (nombre d'éléments + octets).
+  Future<void> _confirmClean() async {
+    if (_selected.isEmpty) return;
+    HapticSettings.light();
+    final chosen = _categories.where((c) => _selected.contains(c.id)).toList();
+    final files = chosen.fold<int>(0, (sum, c) => sum + c.fileCount);
+    final bytes = chosen.fold<int>(0, (sum, c) => sum + c.bytes);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('Confirmer le nettoyage'),
+        content: Text(
+          '$files fichiers · ${formatBytes(bytes)} vont être supprimés.\n\n'
+          'Cette action est définitive. Aucun fichier système n\'est concerné.',
+          style: const TextStyle(fontSize: 13),
+        ),
+        actionsPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        actions: [
+          AccessibleButton(
+            label: 'ANNULER',
+            icon: Icons.close,
+            filled: false,
+            onPressed: () => Navigator.pop(ctx, false),
+          ),
+          const SizedBox(width: 12),
+          AccessibleButton(
+            label: 'SUPPRIMER',
+            icon: Icons.delete_forever,
+            destructive: true,
+            onPressed: () => Navigator.pop(ctx, true),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await _clean();
+    }
   }
 
   @override
@@ -404,16 +443,11 @@ class _CleaningScreenState extends State<CleaningScreen> {
                     style: TextStyle(fontSize: 13, color: Colors.black54),
                   ),
                   const SizedBox(height: 12),
-                  ElevatedButton.icon(
+                  AccessibleButton(
+                    label: 'AUTORISER L’ACCÈS',
+                    icon: Icons.lock_open,
+                    tooltip: 'Autoriser l’accès aux fichiers publics via Android',
                     onPressed: _requestAccess,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: kPrimary,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    icon: const Icon(Icons.lock_open),
-                    label: const Text('Autoriser l’accès'),
                   ),
                 ],
               ),
@@ -433,7 +467,7 @@ class _CleaningScreenState extends State<CleaningScreen> {
                     : Column(
                         children: [
                           ..._categories.map(
-                            (c) => CheckboxListTile(
+                            (c) => AccessibleCheckboxTile(
                               value: _selected.contains(c.id),
                               onChanged: (value) => setState(() {
                                 if (value == true) {
@@ -442,58 +476,38 @@ class _CleaningScreenState extends State<CleaningScreen> {
                                   _selected.remove(c.id);
                                 }
                               }),
-                              activeColor: kPrimary,
-                              secondary: Icon(
-                                c.id == 'old_apks'
-                                    ? Icons.android
-                                    : Icons.delete_sweep,
-                                color: kSky,
-                              ),
-                              title: Text(
-                                c.title,
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              subtitle: Text(
-                                '${c.description}\n'
-                                '${c.fileCount} fichiers · ${formatBytes(c.bytes)}'
-                                '${c.samples.isEmpty ? '' : ' · ex. ${c.samples.first}'}',
-                                style: const TextStyle(fontSize: 11),
-                              ),
-                              isThreeLine: true,
+                              icon: c.id == 'old_apks'
+                                  ? Icons.android
+                                  : Icons.delete_sweep,
+                              title: c.title,
+                              subtitle: '${c.description}\n'
+                                  '${c.fileCount} fichiers · ${formatBytes(c.bytes)}'
+                                  '${c.samples.isEmpty ? '' : ' · ex. ${c.samples.first}'}',
                             ),
                           ),
                           const SizedBox(height: 10),
                           Row(
                             children: [
                               Expanded(
-                                child: OutlinedButton.icon(
-                                  onPressed: _cleaning ? null : _prepare,
-                                  icon: const Icon(Icons.refresh),
-                                  label: const Text('ANALYSER'),
+                                child: AccessibleButton(
+                                  label: 'ANALYSER',
+                                  icon: Icons.refresh,
+                                  filled: false,
+                                  tooltip: 'Relancer l’analyse des fichiers',
+                                  onPressed: _scanning ? null : _prepare,
                                 ),
                               ),
-                              const SizedBox(width: 10),
+                              const SizedBox(width: 16),
                               Expanded(
-                                child: ElevatedButton.icon(
+                                child: AccessibleButton(
+                                  label: 'NETTOYER',
+                                  icon: Icons.delete_forever,
+                                  destructive: true,
+                                  tooltip: 'Supprimer les catégories cochées après confirmation',
                                   onPressed: _cleaning || _selected.isEmpty
                                       ? null
-                                      : _clean,
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: kPrimary,
-                                  ),
-                                  icon: _cleaning
-                                      ? const SizedBox(
-                                          width: 16,
-                                          height: 16,
-                                          child: CircularProgressIndicator(
-                                            color: Colors.white,
-                                          ),
-                                        )
-                                      : const Icon(Icons.delete_forever),
-                                  label: const Text('NETTOYER'),
+                                      : _confirmClean,
+                                  busy: _cleaning,
                                 ),
                               ),
                             ],
@@ -778,6 +792,20 @@ class AboutScreen extends StatelessWidget {
             title: 'Mises à jour automatiques',
             icon: Icons.cloud_download,
             child: Text(status, style: const TextStyle(fontSize: 13)),
+          ),
+        ),
+        ValueListenableBuilder<bool>(
+          valueListenable: HapticSettings.enabled,
+          builder: (context, enabled, _) => SectionCard(
+            title: 'Confort tactile',
+            icon: Icons.vibration,
+            child: AccessibleSwitchTile(
+              value: enabled,
+              onChanged: (v) => HapticSettings.setEnabled(v),
+              title: 'Retour haptique',
+              subtitle: 'Vibration légère lors des actions (désactivable)',
+              icon: Icons.vibration,
+            ),
           ),
         ),
         SectionCard(

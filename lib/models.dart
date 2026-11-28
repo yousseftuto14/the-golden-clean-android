@@ -1,18 +1,30 @@
 import 'dart:math';
 
-/// Comparateur de versions simple (x.y.z), sans dépendance externe.
+/// Comparateur de versions compatible bêta (x.y.z-beta.n), sans dépendance.
 class AppVersion implements Comparable<AppVersion> {
   final int major;
   final int minor;
   final int patch;
 
-  const AppVersion(this.major, this.minor, this.patch);
+  /// Identifiants pré-release. Vide = version stable.
+  final List<String> pre;
+
+  const AppVersion(this.major, this.minor, this.patch, [this.pre = const <String>[]]);
+
+  bool get isPreRelease => pre.isNotEmpty;
 
   factory AppVersion.parse(String raw) {
-    final cleaned = raw.trim().replaceFirst(RegExp(r'^v'), '');
-    final parts = cleaned.split(RegExp(r'[.+\-]'));
-    int at(int i) => i < parts.length ? int.tryParse(parts[i]) ?? 0 : 0;
-    return AppVersion(at(0), at(1), at(2));
+    var cleaned = raw.trim();
+    if (cleaned.startsWith('v')) cleaned = cleaned.substring(1);
+    // Métadonnées de build (+xxx) ignorées dans la comparaison.
+    final withoutBuild = cleaned.split('+').first;
+    final dash = withoutBuild.split('-');
+    final core = dash.first.split('.');
+    int at(int i) => i < core.length ? int.tryParse(core[i]) ?? 0 : 0;
+    final identifiers = dash.length > 1
+        ? dash.sublist(1).join('-').split('.').where((s) => s.isNotEmpty).toList()
+        : <String>[];
+    return AppVersion(at(0), at(1), at(2), identifiers);
   }
 
   bool isNewerThan(AppVersion other) => compareTo(other) > 0;
@@ -21,11 +33,34 @@ class AppVersion implements Comparable<AppVersion> {
   int compareTo(AppVersion other) {
     if (major != other.major) return major.compareTo(other.major);
     if (minor != other.minor) return minor.compareTo(other.minor);
-    return patch.compareTo(other.patch);
+    if (patch != other.patch) return patch.compareTo(other.patch);
+
+    // Stable > bêta quand le tronc est identique.
+    if (!isPreRelease && other.isPreRelease) return 1;
+    if (isPreRelease && !other.isPreRelease) return -1;
+    if (!isPreRelease && !other.isPreRelease) return 0;
+
+    final count = pre.length < other.pre.length ? pre.length : other.pre.length;
+    for (var i = 0; i < count; i++) {
+      final a = pre[i];
+      final b = other.pre[i];
+      final aNum = int.tryParse(a);
+      final bNum = int.tryParse(b);
+      if (aNum != null && bNum != null) {
+        if (aNum != bNum) return aNum.compareTo(bNum);
+      } else if (aNum != null) {
+        return -1; // numérique < alphanumérique (règle semver)
+      } else if (bNum != null) {
+        return 1;
+      } else if (a != b) {
+        return a.compareTo(b);
+      }
+    }
+    return pre.length.compareTo(other.pre.length);
   }
 
   @override
-  String toString() => '$major.$minor.$patch';
+  String toString() => '$major.$minor.$patch${isPreRelease ? '-${pre.join('.')}' : ''}';
 }
 
 class DeviceStats {

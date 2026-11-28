@@ -1,0 +1,91 @@
+# Feuille de route — Youssef Tuto14 Android (nettoyeur propre & fiable)
+
+> Objectif : faire évoluer la v3.0.0 vers un nettoyeur complet, honnête, rapide,
+> sécurisé et irréprochable sur l'ergonomie, les icônes, les touches et
+> l'accessibilité. Travail **par briques**, jamais de modification massive aveugle.
+
+## Règles non négociables (épinglées à chaque étape)
+
+1. **Honnêteté** : aucun octet ni gain de RAM inventé. Chaque nombre vient d'une mesure réelle.
+2. **Limites Android** : sans root, ni `/data`, ni `/cache` système, ni dossiers privés des autres apps.
+3. **Installation** : confirmation système Android obligatoire, jamais contournée.
+4. **Mises à jour** : vérification → téléchargement → SHA-256 → notification → installateur. Rejet si hash invalide.
+5. **Accessibilité** : cible tactile ≥ 48×48 dp, tooltip + `Semantics`, focus visible, retour Android géré, haptique discret et désactivable.
+6. **Sécurité** : whitelist, aucune case sensible cochée par défaut, résumé exact avant suppression, journal horodaté.
+
+> Note : le message de spécification fourni a été tronqué à la fin
+> (`export (TXT/JSON/CSV`). Les exports sont prévus dans la phase 6 selon ce format.
+
+---
+
+## Phase 1 — Fondation accessibilité & sécurité (EN COURS)
+- [x] `ui_kit.dart` : boutons 48 dp, `Semantics`, `Tooltip`, haptique centralisé.
+- [x] Haptique désactivable et persistée (`shared_preferences`).
+- [x] Retour Android : retour à l'accueil au lieu de quitter depuis un autre onglet.
+- [x] Nettoyage : plus aucune catégorie cochée automatiquement.
+- [x] Résumé exact (fichiers + octets) avant suppression.
+- [ ] Focus visible vérifié sur TV/clavier (`FocusTraversalGroup`).
+
+## Phase 2 — Catégories de nettoyage étendues
+- [ ] Caches publics (existant, à durcir whitelist).
+- [ ] Temporaires : `.tmp`, `.temp`, `.part`, `.crdownload`, `.log`, `.bak`.
+- [ ] Miniatures orphelines.
+- [ ] Installateurs `.apk` / `.xapk` / `.obb` (détection déjà installé / obsolète).
+- [ ] Dossiers vides (hors dossiers standards protégés).
+- [ ] Résidus d'apps désinstallées (avec avertissement explicite).
+- [ ] Fichiers 0 octet / corrompus.
+
+## Phase 3 — Doublons & similaires
+- [ ] Groupe par taille exacte → hash partiel → SHA-256 complet.
+- [ ] Règles : garder plus ancien / plus récent / dossier prioritaire / manuel.
+- [ ] Garde-fou anti-suppression totale du groupe.
+- [ ] Images quasi identiques (hash perceptuel, seuil prudent, optionnel).
+
+## Phase 4 — Gros fichiers, captures, vieux téléchargements
+- [ ] Seuils 50 / 200 / 500 Mo / 1 Go configurables.
+- [ ] Tri taille / date / nom, aperçu sécurisé, sélection multiple.
+- [ ] Âge > 7 / 30 / 90 jours.
+
+## Phase 5 — Liste blanche & quarantaine
+- [ ] Exclusion par chemin, dossier, extension.
+- [ ] Quarantaine locale temporaire puis suppression définitive.
+- [ ] Restauration depuis la quarantaine.
+
+## Phase 6 — Journal & exports
+- [ ] Filtres catégorie / statut, recherche, détails d'erreur.
+- [ ] Export TXT / JSON / CSV et copie rapide du chemin.
+
+## Phase 7 — Mises à jour & finition
+- [ ] Barre de progression de téléchargement.
+- [ ] Contrôle d'intégrité strict (déjà en place, à tester avec hash invalide).
+- [ ] Vérification finale `flutter analyze` + build release + publication.
+
+---
+
+## Matrice générative (structure des +2 200 idées)
+Au lieu d'écrire 2 200 lignes, chaque fonctionnalité est générée par le croisement :
+
+- **12 catégories** : caches, temporaires, téléchargements partiels, installateurs,
+  doublons exacts, images similaires, gros fichiers, captures, vieux `Download`,
+  dossiers vides, résidus d'apps, fichiers vides/corrompus.
+- **15 règles** : âge 7/30/90 j, taille 10/100/500 Mo, extension, motif de nom,
+  dossier d'origine, déjà installé/obsolète, garder ancien/récent, whitelist,
+  ignorer < 24 h, tri décroissant.
+- **12 actions** : compteur+taille+exemples, cases individuel/lot, aperçu,
+  quarantaine, suppression confirmée, restauration, whitelist, copie du chemin,
+  export TXT/JSON/CSV, notification, journal, annulation.
+
+Chaque élément livré doit être mesurable réellement et journalisé.
+
+---
+
+## Cycle Bêta → Stable (procédure)
+1. Publier une Release GitHub **Pré-release** : tag `vX.Y.Z-beta.N`, notes marquées BÊTA.
+2. `releases/latest` ignore les pré-releases : les utilisateurs stables ne reçoivent pas la bêta.
+3. Tester la bêta, corriger les briques, incrémenter `beta.N`.
+4. Quand tout est bon, créer la Release **stable** `vX.Y.Z` avec les mêmes corrections et
+   `prerelease = false`. Le comparateur de versions (`models.dart` et `updater.py`)
+   considère la stable comme plus récente que la bêta : les beta-testeurs reçoivent l'update.
+5. Répéter pour la version suivante.
+
+Version courante : **3.1.0-beta.1** (phase 1 accessibilité/sécurité).
