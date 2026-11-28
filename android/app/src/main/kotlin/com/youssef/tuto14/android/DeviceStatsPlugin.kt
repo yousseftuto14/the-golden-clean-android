@@ -634,6 +634,7 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     "size" to files.first().length(),
                     "count" to files.size,
                     "paths" to files.take(12).map { it.absolutePath },
+                    "modified" to files.first().lastModified(),
                 )
             )
         }

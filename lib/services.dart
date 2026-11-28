@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
@@ -494,14 +495,25 @@ class SettingsService {
   static const String prefHaptic = 'haptic_enabled';
   static const String prefLowInk = LowInkSettings.prefKey;
   static const String prefProfiles = kCleanProfilesKey;
+  static const String prefCustomAccent = CustomThemeSettings.prefAccent;
+  static const String prefCustomBg = CustomThemeSettings.prefBg;
+  static const String prefCustomText = CustomThemeSettings.prefText;
+  static const String prefTextScale = TextScaleSettings.prefKey;
+  static const String prefKiosk = KioskSettings.prefKey;
 
   /// Seules ces clés sont exportées : uniquement des réglages d'interface.
+  /// Les jetons réseau, l'historique et le journal ne sont jamais inclus.
   static const List<String> exportableKeys = <String>[
     prefThemeMode,
     prefLegacyDark,
     prefHaptic,
     prefLowInk,
     prefProfiles,
+    prefCustomAccent,
+    prefCustomBg,
+    prefCustomText,
+    prefTextScale,
+    prefKiosk,
   ];
 
   static const Map<String, String> _labels = <String, String>{
@@ -510,6 +522,11 @@ class SettingsService {
     prefHaptic: 'Retour haptique',
     prefLowInk: 'Mode faible encre',
     prefProfiles: 'Profils de nettoyage',
+    prefCustomAccent: 'Accent personnalisé',
+    prefCustomBg: 'Fond personnalisé',
+    prefCustomText: 'Texte personnalisé',
+    prefTextScale: 'Taille du texte',
+    prefKiosk: 'Mode kiosque',
   };
 
   static String labelFor(String key) => _labels[key] ?? key;
@@ -591,7 +608,8 @@ class SettingsService {
             if (value is int &&
                 (value == ThemeSettings.modeLight ||
                     value == ThemeSettings.modeDarkGold ||
-                    value == ThemeSettings.modeNightBlue)) {
+                    value == ThemeSettings.modeNightBlue ||
+                    value == ThemeSettings.modeCustom)) {
               toApply[key] = value;
             } else {
               invalid.add(key);
@@ -600,8 +618,25 @@ class SettingsService {
           case prefLegacyDark:
           case prefHaptic:
           case prefLowInk:
+          case prefKiosk:
             if (value is bool) {
               toApply[key] = value;
+            } else {
+              invalid.add(key);
+            }
+            break;
+          case prefTextScale:
+            if (value is num && TextScaleSettings.options.contains(value.toDouble())) {
+              toApply[key] = value.toDouble();
+            } else {
+              invalid.add(key);
+            }
+            break;
+          case prefCustomAccent:
+          case prefCustomBg:
+          case prefCustomText:
+            if (value is String && normalizeHexColor(value) != null) {
+              toApply[key] = normalizeHexColor(value)!;
             } else {
               invalid.add(key);
             }
@@ -652,6 +687,8 @@ class SettingsService {
           await prefs.setBool(entry.key, value);
         } else if (value is int) {
           await prefs.setInt(entry.key, value);
+        } else if (value is double) {
+          await prefs.setDouble(entry.key, value);
         } else if (value is String) {
           await prefs.setString(entry.key, value);
         }
@@ -663,6 +700,23 @@ class SettingsService {
       if (haptic is bool) HapticSettings.enabled.value = haptic;
       final lowInk = plan.toApply[prefLowInk];
       if (lowInk is bool) LowInkSettings.enabled.value = lowInk;
+      final kiosk = plan.toApply[prefKiosk];
+      if (kiosk is bool) KioskSettings.enabled.value = kiosk;
+      final scale = plan.toApply[prefTextScale];
+      if (scale is double) TextScaleSettings.scale.value = scale;
+      if (plan.toApply.containsKey(prefCustomAccent) ||
+          plan.toApply.containsKey(prefCustomBg) ||
+          plan.toApply.containsKey(prefCustomText)) {
+        final current = CustomThemeSettings.colors.value;
+        CustomThemeSettings.colors.value = CustomThemeColors(
+          accentHex: (plan.toApply[prefCustomAccent] as String?) ??
+              current.accentHex,
+          bgHex:
+              (plan.toApply[prefCustomBg] as String?) ?? current.bgHex,
+          textHex:
+              (plan.toApply[prefCustomText] as String?) ?? current.textHex,
+        );
+      }
       if (plan.toApply.containsKey(prefProfiles)) {
         cleanProfilesRevision.value++;
       }
@@ -676,6 +730,180 @@ class SettingsService {
     } catch (e) {
       debugPrint('applySettings: $e');
       return 'Import impossible : $e';
+    }
+  }
+}
+
+/// Constantes du pont LAN local (canal dédié, jamais partagé avec les stats).
+const String kLanSyncChannel = 'com.youssef.tuto14/lansync';
+const int kLanDefaultPort = 8420;
+const int kLanMaxPayloadBytes = 2 * 1024 * 1024;
+const String kLanPrefPort = 'lansync_port';
+const String kLanPrefToken = 'lansync_token';
+
+/// Pont natif LAN exposé ici comme les autres services : chaque appel est
+/// protégé par try/catch + debugPrint. Le plugin Kotlin n'accepte que des
+/// adresses IPv4 privées, un jeton et 2 Mo maximum ; aucun accès Internet.
+class LanSyncService {
+  LanSyncService._();
+
+  static const MethodChannel _channel = MethodChannel(kLanSyncChannel);
+
+  /// Accepte uniquement les adresses privées (et la boucle locale pour publier
+  /// depuis cet appareil) : aucune adresse publique n'est contactable.
+  static bool isLanAddress(String host) {
+    final value = host.trim();
+    if (value.isEmpty || value.length > 45) return false;
+    if (value == 'localhost' || value == '127.0.0.1') return true;
+    final parts = value.split('.');
+    if (parts.length != 4) return false;
+    final octets = <int>[];
+    for (final part in parts) {
+      final octet = int.tryParse(part);
+      if (octet == null || octet < 0 || octet > 255) return false;
+      octets.add(octet);
+    }
+    if (octets[0] == 10) return true;
+    if (octets[0] == 172 && octets[1] >= 16 && octets[1] <= 31) return true;
+    if (octets[0] == 192 && octets[1] == 168) return true;
+    if (octets[0] == 169 && octets[1] == 254) return true;
+    return false;
+  }
+
+  static bool isValidPort(int port) => port >= 1024 && port <= 65535;
+
+  static bool isValidToken(String token) =>
+      token.trim().length >= 8 && token.trim().length <= 128;
+
+  /// Jeton local généré une seule fois. Il n'est jamais exporté ni synchronisé.
+  static Future<String> ensureToken() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final existing = prefs.getString(kLanPrefToken);
+      if (existing != null && isValidToken(existing)) return existing;
+      final random = Random.secure();
+      final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+      final token = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+      await prefs.setString(kLanPrefToken, token);
+      return token;
+    } catch (e) {
+      debugPrint('LanSyncService.ensureToken: $e');
+      return '';
+    }
+  }
+
+  static Future<int> loadPort() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final stored = prefs.getInt(kLanPrefPort) ?? kLanDefaultPort;
+      return isValidPort(stored) ? stored : kLanDefaultPort;
+    } catch (e) {
+      debugPrint('LanSyncService.loadPort: $e');
+      return kLanDefaultPort;
+    }
+  }
+
+  static Future<void> savePort(int port) async {
+    if (!isValidPort(port)) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(kLanPrefPort, port);
+    } catch (e) {
+      debugPrint('LanSyncService.savePort: $e');
+    }
+  }
+
+  /// Données servies par cet appareil aux pairs du réseau local.
+  static Future<bool> setLocalPayload(String payloadJson) async {
+    if (utf8.encode(payloadJson).length > kLanMaxPayloadBytes) return false;
+    try {
+      return await _channel.invokeMethod<bool>(
+            'setLocalPayload', {'payloadJson': payloadJson},
+          ) ??
+          false;
+    } catch (e) {
+      debugPrint('setLocalPayload: $e');
+      return false;
+    }
+  }
+
+  static Future<bool> startServer({
+    required int port,
+    required String token,
+  }) async {
+    if (!isValidPort(port) || !isValidToken(token)) return false;
+    try {
+      return await _channel.invokeMethod<bool>(
+            'startServer', {'port': port, 'token': token},
+          ) ??
+          false;
+    } catch (e) {
+      debugPrint('startServer: $e');
+      return false;
+    }
+  }
+
+  static Future<bool> stopServer() async {
+    try {
+      return await _channel.invokeMethod<bool>('stopServer') ?? false;
+    } catch (e) {
+      debugPrint('stopServer: $e');
+      return false;
+    }
+  }
+
+  static Future<String> getLocalIp() async {
+    try {
+      return await _channel.invokeMethod<String>('getLocalIp') ?? '';
+    } catch (e) {
+      debugPrint('getLocalIp: $e');
+      return '';
+    }
+  }
+
+  static Future<String?> pull({
+    required String ip,
+    required int port,
+    required String token,
+  }) async {
+    if (!isLanAddress(ip) || !isValidPort(port) || !isValidToken(token)) {
+      return null;
+    }
+    try {
+      return await _channel.invokeMethod<String>('pull', <String, Object>{
+        'ip': ip,
+        'port': port,
+        'token': token,
+      });
+    } catch (e) {
+      debugPrint('pull: $e');
+      return null;
+    }
+  }
+
+  static Future<bool> push({
+    required String ip,
+    required int port,
+    required String token,
+    required String payloadJson,
+  }) async {
+    if (!isLanAddress(ip) ||
+        !isValidPort(port) ||
+        !isValidToken(token) ||
+        utf8.encode(payloadJson).length > kLanMaxPayloadBytes) {
+      return false;
+    }
+    try {
+      return await _channel.invokeMethod<bool>('push', <String, Object>{
+            'ip': ip,
+            'port': port,
+            'token': token,
+            'payloadJson': payloadJson,
+          }) ??
+          false;
+    } catch (e) {
+      debugPrint('push: $e');
+      return false;
     }
   }
 }

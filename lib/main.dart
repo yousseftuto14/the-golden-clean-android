@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'clean_history.dart';
 import 'config.dart';
@@ -11,12 +12,16 @@ import 'theme.dart';
 import 'tools_screen.dart';
 import 'ui_kit.dart';
 import 'update_dialog.dart';
+import 'widgets.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await HapticSettings.load();
   await ThemeSettings.load();
+  await CustomThemeSettings.load();
   await LowInkSettings.load();
+  await TextScaleSettings.load();
+  await KioskSettings.load();
   await cleanHistory.load();
   runApp(const TheGoldenCleanApp());
 }
@@ -30,25 +35,41 @@ class TheGoldenCleanApp extends StatelessWidget {
     // la navigation : le splash et les dialogues restent inchangés.
     return ValueListenableBuilder<int>(
       valueListenable: ThemeSettings.mode,
-      builder: (context, mode, _) => ValueListenableBuilder<bool>(
-        valueListenable: LowInkSettings.enabled,
-        builder: (context, lowInk, _) {
-          // Le mode faible encre ne modifie que la couche visuelle : le
-          // nettoyage, la surveillance et le splash natif restent inchangés.
-          final baseDark = mode == ThemeSettings.modeNightBlue
-              ? buildNightTheme()
-              : buildDarkTheme();
-          return MaterialApp(
-            debugShowCheckedModeBanner: false,
-            title: AppConfig.appName,
-            theme: applyLowInk(buildLightTheme(), lowInk),
-            darkTheme: applyLowInk(baseDark, lowInk),
-            themeMode: mode == ThemeSettings.modeLight
-                ? ThemeMode.light
-                : ThemeMode.dark,
-            home: const GoldenSplashScreen(child: MainShell()),
-          );
-        },
+      builder: (context, mode, _) => ValueListenableBuilder<CustomThemeColors>(
+        valueListenable: CustomThemeSettings.colors,
+        builder: (context, customColors, _) => ValueListenableBuilder<bool>(
+          valueListenable: LowInkSettings.enabled,
+          builder: (context, lowInk, _) => ValueListenableBuilder<double>(
+            valueListenable: TextScaleSettings.scale,
+            builder: (context, scale, _) {
+              // Le mode faible encre ne modifie que la couche visuelle : le
+              // nettoyage, la surveillance et le splash natif restent inchangés.
+              final baseDark = mode == ThemeSettings.modeCustom
+                  ? buildCustomTheme()
+                  : (mode == ThemeSettings.modeNightBlue
+                      ? buildNightTheme()
+                      : buildDarkTheme());
+              return MaterialApp(
+                debugShowCheckedModeBanner: false,
+                title: AppConfig.appName,
+                theme: applyLowInk(buildLightTheme(), lowInk),
+                darkTheme: applyLowInk(baseDark, lowInk),
+                themeMode: mode == ThemeSettings.modeLight
+                    ? ThemeMode.light
+                    : ThemeMode.dark,
+                // Le texte s'agrandit sans jamais réduire les cibles tactiles :
+                // les widgets à hauteur fixe (48 dp) restent inchangés.
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(context).copyWith(
+                    textScaler: TextScaler.linear(scale),
+                  ),
+                  child: child ?? const SizedBox.shrink(),
+                ),
+                home: const GoldenSplashScreen(child: MainShell()),
+              );
+            },
+          ),
+        ),
       ),
     );
   }
@@ -78,6 +99,57 @@ class _MainShellState extends State<MainShell> {
   void initState() {
     super.initState();
     _autoUpdate();
+    KioskSettings.enabled.addListener(_onKioskChanged);
+    _applyKioskUi(KioskSettings.enabled.value);
+  }
+
+  @override
+  void dispose() {
+    KioskSettings.enabled.removeListener(_onKioskChanged);
+    super.dispose();
+  }
+
+  void _onKioskChanged() {
+    _applyKioskUi(KioskSettings.enabled.value);
+    if (mounted) setState(() {});
+  }
+
+  /// Interface immersive, jamais un verrouillage : Android et les autres
+  /// applications restent accessibles, le nettoyage continue normalement.
+  void _applyKioskUi(bool active) {
+    if (active) {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    } else {
+      SystemChrome.setEnabledSystemUIMode(
+        SystemUiMode.manual,
+        overlays: SystemUiOverlay.values,
+      );
+    }
+  }
+
+  Future<void> _confirmExitKiosk() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Quitter le mode kiosque ?'),
+        content: const Text(
+          'Les barres Android et la navigation de l’application '
+          'réapparaîtront. Le nettoyage et la surveillance ne sont jamais '
+          'arrêtés.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('ANNULER'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('QUITTER'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) await KioskSettings.setEnabled(false);
   }
 
   Future<void> _autoUpdate() async {
@@ -117,64 +189,113 @@ class _MainShellState extends State<MainShell> {
 
   @override
   Widget build(BuildContext context) {
+    final kiosk = KioskSettings.enabled.value;
     return PopScope<bool>(
-      canPop: _index == 0,
+      canPop: !kiosk && _index == 0,
       onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        // En mode kiosque, le premier retour demande à quitter ce mode plutôt
+        // que de revenir à l'accueil ou de fermer l'application.
+        if (kiosk) {
+          _confirmExitKiosk();
+          return;
+        }
         // Retour Android : on revient d'abord à l'accueil au lieu de quitter.
-        if (!didPop && _index != 0) {
+        if (_index != 0) {
           HapticSettings.tap();
           setState(() => _index = 0);
         }
       },
       child: Scaffold(
-      appBar: AppBar(
-        title: const Text(AppConfig.appName),
-        actions: [
-          AccessibleIconButton(
-            icon: Icons.info,
-            label: 'À propos et mises à jour',
-            onPressed: () => setState(() => _index = 6),
-            color: const Color(0xFFFFF9E6),
-          ),
-        ],
-      ),
-      body: FocusTraversalGroup(
-        child: IndexedStack(index: _index, children: _pages),
-      ),
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: _index,
-        onTap: (i) => setState(() => _index = i),
-        items: const [
-          BottomNavigationBarItem(
-            icon: Icon(Icons.dashboard),
-            label: 'Accueil',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.memory),
-            label: 'Processus',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.cleaning_services),
-            label: 'Nettoyage',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.storage),
-            label: 'Stockage',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.article),
-            label: 'Journal',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.build),
-            label: 'Outils',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.info),
-            label: 'À propos',
-          ),
-        ],
-      ),
+        appBar: kiosk
+            ? null
+            : AppBar(
+                title: const Text(AppConfig.appName),
+                actions: [
+                  AccessibleIconButton(
+                    icon: Icons.info,
+                    label: 'À propos et mises à jour',
+                    onPressed: () => setState(() => _index = 6),
+                    color: const Color(0xFFFFF9E6),
+                  ),
+                ],
+              ),
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (kiosk)
+              SafeArea(
+                bottom: false,
+                child: Container(
+                  color: AppColors.surface(context),
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'MODE KIOSQUE · ce n’est PAS un verrouillage de '
+                        'sécurité : Android reste accessible. Le nettoyage '
+                        'et la surveillance restent actifs.',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: AppColors.muted(context),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      AccessibleButton(
+                        label: 'QUITTER LE MODE KIOSQUE',
+                        icon: Icons.exit_to_app,
+                        filled: false,
+                        onPressed: _confirmExitKiosk,
+                        tooltip: 'Demander confirmation puis quitter le mode kiosque',
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            Expanded(
+              child: FocusTraversalGroup(
+                child: IndexedStack(index: _index, children: _pages),
+              ),
+            ),
+          ],
+        ),
+        bottomNavigationBar: kiosk
+            ? null
+            : BottomNavigationBar(
+                currentIndex: _index,
+                onTap: (i) => setState(() => _index = i),
+                items: const [
+                  BottomNavigationBarItem(
+                    icon: Icon(Icons.dashboard),
+                    label: 'Accueil',
+                  ),
+                  BottomNavigationBarItem(
+                    icon: Icon(Icons.memory),
+                    label: 'Processus',
+                  ),
+                  BottomNavigationBarItem(
+                    icon: Icon(Icons.cleaning_services),
+                    label: 'Nettoyage',
+                  ),
+                  BottomNavigationBarItem(
+                    icon: Icon(Icons.storage),
+                    label: 'Stockage',
+                  ),
+                  BottomNavigationBarItem(
+                    icon: Icon(Icons.article),
+                    label: 'Journal',
+                  ),
+                  BottomNavigationBarItem(
+                    icon: Icon(Icons.build),
+                    label: 'Outils',
+                  ),
+                  BottomNavigationBarItem(
+                    icon: Icon(Icons.info),
+                    label: 'À propos',
+                  ),
+                ],
+              ),
       ),
     );
   }

@@ -13,6 +13,8 @@ class MainActivity : FlutterActivity() {
         flutterEngine.plugins.add(DeviceStatsPlugin())
         // Sélecteur JSON pour l'import des réglages, sur un canal distinct.
         flutterEngine.plugins.add(SettingsPickerPlugin())
+        // Synchronisation locale LAN, sur son propre canal dédié.
+        flutterEngine.plugins.add(LanSyncPlugin())
         requestNotificationPermission()
     }
 

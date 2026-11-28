@@ -59,6 +59,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
     required this.onPrimary,
     required this.outline,
     this.lowInk = false,
+    this.custom = false,
   });
 
   final Color primary;
@@ -77,6 +78,9 @@ class AppPalette extends ThemeExtension<AppPalette> {
 
   /// Mode faible encre, porté par le thème (voir `applyLowInk`).
   final bool lowInk;
+
+  /// Vrai uniquement pour le 4e thème (couleurs choisies par l'utilisateur).
+  final bool custom;
 
   static AppPalette of(BuildContext context) =>
       Theme.of(context).extension<AppPalette>() ?? lightPalette;
@@ -97,6 +101,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
     Color? onPrimary,
     Color? outline,
     bool? lowInk,
+    bool? custom,
   }) {
     return AppPalette(
       primary: primary ?? this.primary,
@@ -113,6 +118,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
       onPrimary: onPrimary ?? this.onPrimary,
       outline: outline ?? this.outline,
       lowInk: lowInk ?? this.lowInk,
+      custom: custom ?? this.custom,
     );
   }
 
@@ -221,6 +227,9 @@ class AppColors {
   /// Vrai quand le mode faible encre est actif (porté par le thème courant).
   static bool lowInk(BuildContext context) => AppPalette.of(context).lowInk;
 
+  /// Vrai quand le thème personnalisé est actif.
+  static bool isCustom(BuildContext context) => AppPalette.of(context).custom;
+
   /// Rayon réduit en mode faible encre : bordures plus franches et moins de
   /// surfaces arrondies, sans changer la structure des écrans.
   static double cornerRadius(BuildContext context, double normal) =>
@@ -231,9 +240,13 @@ class AppColors {
 /// mode faible encre. La couleur unie reste [kPrimary] pour préserver le
 /// contraste du texte blanc dans les trois thèmes.
 BoxDecoration brandDecoration(BuildContext context) {
+  // Les trois thèmes historiques gardent exactement leurs couleurs ; seul le
+  // thème personnalisé lit l'accent choisi via AppColors.
+  final custom = AppColors.isCustom(context);
+  final solid = custom ? AppColors.primary(context) : kPrimary;
   if (AppColors.lowInk(context)) {
     return BoxDecoration(
-      color: kPrimary,
+      color: solid,
       borderRadius: BorderRadius.all(
         Radius.circular(AppColors.cornerRadius(context, 22)),
       ),
@@ -241,11 +254,20 @@ BoxDecoration brandDecoration(BuildContext context) {
     );
   }
   return BoxDecoration(
-    gradient: const LinearGradient(
-      colors: [kPrimary, kSky],
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-    ),
+    gradient: custom
+        ? LinearGradient(
+            colors: [
+              solid,
+              Color.lerp(solid, AppColors.ink(context), 0.25) ?? solid,
+            ],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          )
+        : const LinearGradient(
+            colors: [kPrimary, kSky],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
     borderRadius: const BorderRadius.all(Radius.circular(22)),
   );
 }

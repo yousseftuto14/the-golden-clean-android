@@ -170,6 +170,30 @@ class CleanProfiles {
     }
   }
 
+  /// Remplace tous les profils par une liste validée (synchronisation LAN).
+  /// Aucun nettoyage n'est déclenché.
+  static Future<bool> replaceAll(List<CleanProfile> profiles) async {
+    if (profiles.length > kCleanProfilesMaxCount) return false;
+    final names = <String>{};
+    for (final profile in profiles) {
+      final valid = CleanProfile.tryFromJson(profile.toJson());
+      if (valid == null || names.contains(valid.name)) return false;
+      names.add(valid.name);
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final ok = await prefs.setString(
+        kCleanProfilesKey,
+        jsonEncode(profiles.map((p) => p.toJson()).toList()),
+      );
+      if (ok) cleanProfilesRevision.value++;
+      return ok;
+    } catch (e) {
+      debugPrint('CleanProfiles.replaceAll: $e');
+      return false;
+    }
+  }
+
   /// Supprime uniquement le profil nommé. Aucun fichier n'est touché.
   static Future<bool> deleteProfile(String name) async {
     final normalized = CleanProfile._normalizeName(name);

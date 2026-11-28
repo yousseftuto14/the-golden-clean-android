@@ -1540,7 +1540,9 @@ class _AboutScreenState extends State<AboutScreen> {
                 ? Icons.light_mode
                 : (mode == ThemeSettings.modeNightBlue
                     ? Icons.bedtime
-                    : Icons.dark_mode),
+                    : (mode == ThemeSettings.modeCustom
+                        ? Icons.palette
+                        : Icons.dark_mode)),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -1551,6 +1553,73 @@ class _AboutScreenState extends State<AboutScreen> {
                 ),
                 const SizedBox(height: 12),
                 _ThemeModeSelector(mode: mode),
+              ],
+            ),
+          ),
+        ),
+        ValueListenableBuilder<int>(
+          valueListenable: ThemeSettings.mode,
+          builder: (context, mode, _) => mode == ThemeSettings.modeCustom
+              ? const _CustomThemeEditor()
+              : const SizedBox.shrink(),
+        ),
+        ValueListenableBuilder<double>(
+          valueListenable: TextScaleSettings.scale,
+          builder: (context, scale, _) => SectionCard(
+            title: 'Taille du texte',
+            icon: Icons.text_fields,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Agrandit le texte sans réduire les cibles tactiles (48 dp). '
+                  'Valeur conservée sur le téléphone.',
+                  style: TextStyle(fontSize: 12, color: AppColors.muted(context)),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final option in TextScaleSettings.options)
+                      AccessibleButton(
+                        label: TextScaleSettings.label(option),
+                        icon: option == TextScaleSettings.extraLarge
+                            ? Icons.text_format
+                            : Icons.text_fields,
+                        filled: scale == option,
+                        tooltip: 'Échelle du texte ×$option',
+                        onPressed: () => TextScaleSettings.set(option),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        ValueListenableBuilder<bool>(
+          valueListenable: KioskSettings.enabled,
+          builder: (context, enabled, _) => SectionCard(
+            title: 'Mode kiosque',
+            icon: Icons.fullscreen,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AccessibleSwitchTile(
+                  value: enabled,
+                  onChanged: (v) => KioskSettings.setEnabled(v),
+                  title: 'Interface sans barres',
+                  subtitle: 'Masque la barre d’état et la navigation. '
+                      'Un bouton « QUITTER LE MODE KIOSQUE » reste visible.',
+                  icon: Icons.fullscreen,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Ce n’est PAS un verrouillage de sécurité : Android reste '
+                  'accessible, aucun épinglage d’écran n’est forcé. '
+                  'Le nettoyage et la surveillance ne sont jamais désactivés.',
+                  style: TextStyle(fontSize: 11, color: AppColors.muted(context)),
+                ),
               ],
             ),
           ),
@@ -1719,6 +1788,180 @@ class _AboutScreenState extends State<AboutScreen> {
   }
 }
 
+/// Éditeur du 4e thème : pastilles prédéfinies puis saisie `#RRGGBB`.
+/// Rien n'est appliqué avant le bouton « APPLIQUER » et validation stricte.
+class _CustomThemeEditor extends StatefulWidget {
+  const _CustomThemeEditor();
+
+  @override
+  State<_CustomThemeEditor> createState() => _CustomThemeEditorState();
+}
+
+class _CustomThemeEditorState extends State<_CustomThemeEditor> {
+  final TextEditingController _accent = TextEditingController();
+  final TextEditingController _bg = TextEditingController();
+  final TextEditingController _text = TextEditingController();
+  String _message = '';
+
+  static const List<CustomThemeColors> _presets = <CustomThemeColors>[
+    CustomThemeColors(
+      accentHex: '#C9A227',
+      bgHex: '#FAF6EA',
+      textHex: '#3A2E10',
+    ),
+    CustomThemeColors(
+      accentHex: '#E3BA55',
+      bgHex: '#17120A',
+      textHex: '#F6E7B4',
+    ),
+    CustomThemeColors(
+      accentHex: '#E3BA55',
+      bgHex: '#0B1220',
+      textHex: '#EAF1FF',
+    ),
+    CustomThemeColors(
+      accentHex: '#FFD54F',
+      bgHex: '#000000',
+      textHex: '#FFFFFF',
+    ),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _syncFields(CustomThemeSettings.colors.value);
+    CustomThemeSettings.colors.addListener(_onColorsChanged);
+  }
+
+  @override
+  void dispose() {
+    CustomThemeSettings.colors.removeListener(_onColorsChanged);
+    _accent.dispose();
+    _bg.dispose();
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _onColorsChanged() {
+    if (!mounted) return;
+    setState(() {
+      _syncFields(CustomThemeSettings.colors.value);
+      _message = 'Thème personnalisé appliqué.';
+    });
+  }
+
+  void _syncFields(CustomThemeColors colors) {
+    _accent.text = colors.accentHex;
+    _bg.text = colors.bgHex;
+    _text.text = colors.textHex;
+  }
+
+  Future<void> _apply() async {
+    final ok = await CustomThemeSettings.apply(
+      _accent.text,
+      _bg.text,
+      _text.text,
+    );
+    if (!mounted) return;
+    setState(() {
+      _message = ok
+          ? 'Couleurs appliquées.'
+          : 'Format invalide : utilise #RRGGBB pour les trois couleurs. '
+              'Aucune couleur n’a été modifiée.';
+    });
+    if (ok) await ThemeSettings.setMode(ThemeSettings.modeCustom);
+  }
+
+  Widget _field(String label, TextEditingController controller) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: TextField(
+          controller: controller,
+          textCapitalization: TextCapitalization.characters,
+          maxLength: 7,
+          decoration: InputDecoration(
+            labelText: label,
+            hintText: '#RRGGBB',
+            filled: true,
+            fillColor: AppColors.surface(context),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+          ),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return SectionCard(
+      title: 'Thème personnalisé',
+      icon: Icons.palette,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Choisis une palette puis ajuste les trois couleurs. '
+            'Les modes clair, or/sombre et bleu nuit ne sont pas modifiés.',
+            style: TextStyle(fontSize: 12, color: AppColors.muted(context)),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              for (var i = 0; i < _presets.length; i++)
+                Semantics(
+                  button: true,
+                  label: 'Palette prédéfinie ${i + 1} : accent '
+                      '${_presets[i].accentHex}, fond ${_presets[i].bgHex}, '
+                      'texte ${_presets[i].textHex}',
+                  child: Tooltip(
+                    message: 'Accent ${_presets[i].accentHex} · '
+                        'fond ${_presets[i].bgHex} · texte ${_presets[i].textHex}',
+                    child: GestureDetector(
+                      onTap: () {
+                        HapticSettings.tap();
+                        setState(() => _syncFields(_presets[i]));
+                      },
+                      child: Container(
+                        width: kMinTouchTarget,
+                        height: kMinTouchTarget,
+                        decoration: BoxDecoration(
+                          color: _presets[i].accent,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: AppColors.outline(context),
+                            width: 3,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          _field('Accent', _accent),
+          _field('Fond', _bg),
+          _field('Texte', _text),
+          AccessibleButton(
+            label: 'APPLIQUER',
+            icon: Icons.check,
+            onPressed: _apply,
+            tooltip: 'Valider les trois couleurs au format #RRGGBB',
+          ),
+          if (_message.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              _message,
+              style: TextStyle(fontSize: 12, color: AppColors.muted(context)),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _Bullet extends StatelessWidget {
   final String text;
   const _Bullet(this.text);
@@ -1775,6 +2018,12 @@ class _ThemeModeSelector extends StatelessWidget {
       'BLEU NUIT',
       Icons.bedtime,
       'Fond bleu nuit, panneaux bleus et accents or',
+    ),
+    _ThemeOption(
+      ThemeSettings.modeCustom,
+      'PERSONNALISÉ',
+      Icons.palette,
+      'Couleurs accent / fond / texte choisies ci-dessous',
     ),
   ];
 

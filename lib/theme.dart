@@ -3,17 +3,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'widgets.dart';
 
-/// Trois thèmes persistés localement : clair (défaut), or/sombre et bleu nuit.
-/// Aucune donnée utilisateur n'est envoyée : seul un petit entier est stocké
-/// dans les préférences de l'application.
+/// Quatre thèmes persistés localement : clair (défaut), or/sombre, bleu nuit
+/// et personnalisé. Aucune donnée utilisateur n'est envoyée : seuls de petits
+/// réglages locaux sont stockés dans les préférences de l'application.
 class ThemeSettings {
   ThemeSettings._();
 
   static const int modeLight = 0;
   static const int modeDarkGold = 1;
   static const int modeNightBlue = 2;
+  static const int modeCustom = 3;
 
-  /// Nouvelle clé : 0 = clair, 1 = or/sombre, 2 = bleu nuit.
+  /// Clé historique : 0 = clair, 1 = or/sombre, 2 = bleu nuit, 3 = personnalisé.
   static const String prefKey = 'theme_mode';
 
   /// Ancienne clé booléenne. Elle n'est pas supprimée et reste lisible pour
@@ -28,7 +29,10 @@ class ThemeSettings {
     try {
       final prefs = await SharedPreferences.getInstance();
       final stored = prefs.getInt(prefKey);
-      if (stored == modeLight || stored == modeDarkGold || stored == modeNightBlue) {
+      if (stored == modeLight ||
+          stored == modeDarkGold ||
+          stored == modeNightBlue ||
+          stored == modeCustom) {
         mode.value = stored!;
         return;
       }
@@ -45,7 +49,10 @@ class ThemeSettings {
   }
 
   static Future<void> setMode(int value) async {
-    if (value != modeLight && value != modeDarkGold && value != modeNightBlue) {
+    if (value != modeLight &&
+        value != modeDarkGold &&
+        value != modeNightBlue &&
+        value != modeCustom) {
       return;
     }
     mode.value = value;
@@ -60,6 +67,182 @@ class ThemeSettings {
   /// Conserve l'ancien vocabulaire pour les appelants historiques.
   static Future<void> setDarkMode(bool value) =>
       setMode(value ? modeDarkGold : modeLight);
+}
+
+/// Analyse une couleur hexadécimale strictement au format `#RRGGBB`.
+/// Renvoie null pour toute autre valeur (aucune couleur inventée).
+Color? parseHexColor(String? raw) {
+  if (raw == null) return null;
+  final value = raw.trim();
+  if (!RegExp(r'^#[0-9A-Fa-f]{6}$').hasMatch(value)) return null;
+  return Color(int.parse('FF${value.substring(1).toUpperCase()}', radix: 16));
+}
+
+/// Normalise une couleur saisie en `#RRGGBB` majuscule, ou null si invalide.
+String? normalizeHexColor(String? raw) {
+  final color = parseHexColor(raw);
+  if (color == null) return null;
+  return '#${color.value.toRadixString(16).substring(2).toUpperCase()}';
+}
+
+/// Couleurs du thème personnalisé. Valeurs par défaut sûres : fond sombre
+/// chaud, texte ivoire et accent or, tous lisibles même si la saisie échoue.
+@immutable
+class CustomThemeColors {
+  const CustomThemeColors({
+    required this.accentHex,
+    required this.bgHex,
+    required this.textHex,
+  });
+
+  factory CustomThemeColors.defaults() => const CustomThemeColors(
+        accentHex: CustomThemeSettings.defaultAccent,
+        bgHex: CustomThemeSettings.defaultBg,
+        textHex: CustomThemeSettings.defaultText,
+      );
+
+  final String accentHex;
+  final String bgHex;
+  final String textHex;
+
+  Color get accent => parseHexColor(accentHex) ?? const Color(0xFFC9A227);
+  Color get background => parseHexColor(bgHex) ?? const Color(0xFF17120A);
+  Color get text => parseHexColor(textHex) ?? const Color(0xFFF6E7B4);
+
+  Map<String, String> toPrefs() => <String, String>{
+        CustomThemeSettings.prefAccent: accentHex,
+        CustomThemeSettings.prefBg: bgHex,
+        CustomThemeSettings.prefText: textHex,
+      };
+}
+
+/// Trois couleurs choisies par l'utilisateur, stockées localement. Les clés
+/// sont indépendantes de `theme_mode` : les modes 0/1/2 restent inchangés.
+class CustomThemeSettings {
+  CustomThemeSettings._();
+
+  static const String prefAccent = 'custom_accent';
+  static const String prefBg = 'custom_bg';
+  static const String prefText = 'custom_text';
+
+  static const String defaultAccent = '#C9A227';
+  static const String defaultBg = '#17120A';
+  static const String defaultText = '#F6E7B4';
+
+  static final ValueNotifier<CustomThemeColors> colors =
+      ValueNotifier<CustomThemeColors>(CustomThemeColors.defaults());
+
+  static Future<void> load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      colors.value = CustomThemeColors(
+        accentHex: normalizeHexColor(prefs.getString(prefAccent)) ??
+            defaultAccent,
+        bgHex: normalizeHexColor(prefs.getString(prefBg)) ?? defaultBg,
+        textHex: normalizeHexColor(prefs.getString(prefText)) ?? defaultText,
+      );
+    } catch (e) {
+      debugPrint('CustomThemeSettings.load: $e');
+      colors.value = CustomThemeColors.defaults();
+    }
+  }
+
+  /// Applique les trois couleurs après validation stricte. Renvoie false si
+  /// une saisie est invalide : rien n'est alors modifié.
+  static Future<bool> apply(String accent, String bg, String text) async {
+    final a = normalizeHexColor(accent);
+    final b = normalizeHexColor(bg);
+    final t = normalizeHexColor(text);
+    if (a == null || b == null || t == null) return false;
+    final next = CustomThemeColors(accentHex: a, bgHex: b, textHex: t);
+    colors.value = next;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      for (final entry in next.toPrefs().entries) {
+        await prefs.setString(entry.key, entry.value);
+      }
+    } catch (e) {
+      debugPrint('CustomThemeSettings.apply: $e');
+    }
+    return true;
+  }
+}
+
+/// Taille du texte, réglable sans jamais réduire les cibles tactibles (48 dp).
+class TextScaleSettings {
+  TextScaleSettings._();
+
+  static const String prefKey = 'text_scale';
+  static const double normal = 1.0;
+  static const double large = 1.15;
+  static const double extraLarge = 1.30;
+  static const List<double> options = <double>[normal, large, extraLarge];
+
+  static final ValueNotifier<double> scale = ValueNotifier<double>(normal);
+
+  static Future<void> load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final stored = prefs.getDouble(prefKey);
+      scale.value = (stored != null && options.contains(stored)) ? stored : normal;
+    } catch (e) {
+      debugPrint('TextScaleSettings.load: $e');
+      scale.value = normal;
+    }
+  }
+
+  static Future<void> set(double value) async {
+    if (!options.contains(value)) return;
+    scale.value = value;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble(prefKey, value);
+    } catch (e) {
+      debugPrint('TextScaleSettings.set: $e');
+    }
+  }
+
+  static String label(double value) {
+    switch (value) {
+      case large:
+        return 'GRAND';
+      case extraLarge:
+        return 'TRÈS GRAND';
+      default:
+        return 'NORMAL';
+    }
+  }
+}
+
+/// Mode kiosque : simplement une interface sans barres système. Ce n'est PAS
+/// un verrouillage de sécurité : Android reste accessible et le nettoyage, la
+/// surveillance et le monitoring continuent exactement comme d'habitude.
+class KioskSettings {
+  KioskSettings._();
+
+  static const String prefKey = 'kiosk_mode';
+
+  static final ValueNotifier<bool> enabled = ValueNotifier<bool>(false);
+
+  static Future<void> load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      enabled.value = prefs.getBool(prefKey) ?? false;
+    } catch (e) {
+      debugPrint('KioskSettings.load: $e');
+      enabled.value = false;
+    }
+  }
+
+  static Future<void> setEnabled(bool value) async {
+    enabled.value = value;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(prefKey, value);
+    } catch (e) {
+      debugPrint('KioskSettings.setEnabled: $e');
+    }
+  }
 }
 
 /// Mode « faible encre » : uniquement visuel. Il réduit ombres, dégradés et
@@ -261,6 +444,98 @@ ThemeData buildNightTheme() {
         fontWeight: FontWeight.w700,
       ),
       contentTextStyle: const TextStyle(color: kNightText, fontSize: 13),
+    ),
+  );
+}
+
+/// Luminance perçue simple, suffisante pour choisir un contraste lisible
+/// sans dépendre d'un calcul colorimétrique complexe.
+bool _isDarkColor(Color color) {
+  final brightness =
+      0.299 * color.red + 0.587 * color.green + 0.114 * color.blue;
+  return brightness < 128;
+}
+
+/// Quatrième thème : les trois couleurs choisies sont appliquées partout via
+/// `AppColors`/`AppPalette` (voir widgets.dart). Les autres couleurs sémantiques
+/// sont dérivées de ces trois valeurs, jamais inventées à partir du réseau.
+ThemeData buildCustomTheme() {
+  final chosen = CustomThemeSettings.colors.value;
+  final accent = chosen.accent;
+  final background = chosen.background;
+  final ink = chosen.text;
+  final dark = _isDarkColor(background);
+  final mixTarget = dark ? Colors.white : Colors.black;
+  final surface = Color.lerp(background, mixTarget, dark ? 0.07 : 0.04)!;
+  final deep = Color.lerp(background, mixTarget, dark ? 0.12 : 0.08)!;
+  final outline = Color.lerp(background, accent, 0.35)!;
+  final muted = ink.withAlpha(190);
+  final onPrimary = _isDarkColor(accent)
+      ? const Color(0xFFFFFFFF)
+      : const Color(0xFF1A1408);
+  final palette = AppPalette(
+    primary: accent,
+    gold: accent,
+    goldLight: ink,
+    sky: accent,
+    mint: kMint,
+    background: background,
+    backgroundDeep: deep,
+    surface: surface,
+    ink: ink,
+    muted: muted,
+    destructive: kDarkDestructive,
+    onPrimary: onPrimary,
+    outline: outline,
+    custom: true,
+  );
+  final brightness = dark ? Brightness.dark : Brightness.light;
+  return ThemeData(
+    useMaterial3: true,
+    brightness: brightness,
+    extensions: <ThemeExtension<AppPalette>>[palette],
+    colorScheme: ColorScheme.fromSeed(
+      seedColor: accent,
+      brightness: brightness,
+      primary: accent,
+      onPrimary: onPrimary,
+      secondary: accent,
+      onSecondary: onPrimary,
+      tertiary: kMint,
+      surface: surface,
+      onSurface: ink,
+      surfaceTint: accent,
+      outline: outline,
+    ),
+    scaffoldBackgroundColor: background,
+    canvasColor: surface,
+    cardColor: surface,
+    dividerColor: outline,
+    hintColor: muted,
+    textTheme: (dark
+            ? Typography.material2021().black
+            : Typography.material2021().white)
+        .apply(bodyColor: ink, displayColor: ink),
+    appBarTheme: AppBarTheme(
+      backgroundColor: surface,
+      foregroundColor: ink,
+      elevation: 0,
+      centerTitle: true,
+    ),
+    bottomNavigationBarTheme: BottomNavigationBarThemeData(
+      selectedItemColor: accent,
+      unselectedItemColor: muted,
+      backgroundColor: surface,
+      type: BottomNavigationBarType.fixed,
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: surface,
+      titleTextStyle: TextStyle(
+        color: ink,
+        fontSize: 18,
+        fontWeight: FontWeight.w700,
+      ),
+      contentTextStyle: TextStyle(color: ink, fontSize: 13),
     ),
   );
 }

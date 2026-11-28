@@ -168,6 +168,22 @@ class CleanHistory extends ChangeNotifier {
     await _persist();
   }
 
+  /// Remplace l'historique par des entrées validées, uniquement lors d'une
+  /// synchronisation locale explicite. Aucune valeur n'est générée ici.
+  Future<int> replaceEntries(List<FreedCleanEntry> entries) async {
+    final next = List<FreedCleanEntry>.from(entries)
+      ..sort((a, b) => a.at.compareTo(b.at));
+    if (next.length > kCleanHistoryMaxEntries) {
+      next.removeRange(0, next.length - kCleanHistoryMaxEntries);
+    }
+    _entries
+      ..clear()
+      ..addAll(next);
+    notifyListeners();
+    await _persist();
+    return _entries.length;
+  }
+
   Future<void> _persist() async {
     try {
       final prefs = await SharedPreferences.getInstance();
