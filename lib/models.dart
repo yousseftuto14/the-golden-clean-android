@@ -1,12 +1,12 @@
 import 'dart:math';
 
-/// Comparateur de versions compatible bêta (x.y.z-beta.n), sans dépendance.
+/// Comparateur de versions compatible pré-release (x.y.z-tag.n), sans dépendance.
 class AppVersion implements Comparable<AppVersion> {
   final int major;
   final int minor;
   final int patch;
 
-  /// Identifiants pré-release. Vide = version stable.
+  /// Identifiants de pré-release. Vide = version stable.
   final List<String> pre;
 
   const AppVersion(this.major, this.minor, this.patch, [this.pre = const <String>[]]);
@@ -35,7 +35,7 @@ class AppVersion implements Comparable<AppVersion> {
     if (minor != other.minor) return minor.compareTo(other.minor);
     if (patch != other.patch) return patch.compareTo(other.patch);
 
-    // Stable > bêta quand le tronc est identique.
+    // Stable > pré-release quand le tronc est identique.
     if (!isPreRelease && other.isPreRelease) return 1;
     if (isPreRelease && !other.isPreRelease) return -1;
     if (!isPreRelease && !other.isPreRelease) return 0;

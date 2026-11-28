@@ -45,6 +45,25 @@ class FreedCleanEntry {
   }
 }
 
+/// Une journée calendaire (heure locale) de l'historique réel.
+/// Les jours sans nettoyage sont conservés à zéro pour afficher une vraie
+/// chronologie de 30 jours, sans combler les jours manquants avec des données.
+class DailyFreed {
+  final DateTime day;
+  final int freedBytes;
+  final int cleanCount;
+  final int deletedFiles;
+
+  const DailyFreed({
+    required this.day,
+    required this.freedBytes,
+    required this.cleanCount,
+    required this.deletedFiles,
+  });
+
+  bool get isEmpty => cleanCount == 0;
+}
+
 /// Source de données unique du graphique : les résultats renvoyés par
 /// `StatsService.cleanSelected(...)`. Rien n'est estimé ni généré.
 class CleanHistory extends ChangeNotifier {
@@ -59,6 +78,52 @@ class CleanHistory extends ChangeNotifier {
   List<double> get freedValues => _entries
       .map((entry) => entry.freedBytes.toDouble())
       .toList(growable: false);
+
+  /// 30 journées calendaires, de la plus ancienne à aujourd'hui inclus.
+  /// Chaque valeur provient uniquement des entrées réellement enregistrées.
+  List<DailyFreed> last30Days({DateTime? now}) {
+    final today = now ?? DateTime.now();
+    final days = List<DateTime>.generate(
+      30,
+      (i) => DateTime(today.year, today.month, today.day - (29 - i)),
+    );
+    final positions = <DateTime, int>{
+      for (var i = 0; i < days.length; i++) days[i]: i,
+    };
+    final bytes = List<int>.filled(30, 0);
+    final counts = List<int>.filled(30, 0);
+    final files = List<int>.filled(30, 0);
+    for (final entry in _entries) {
+      final key = DateTime(entry.at.year, entry.at.month, entry.at.day);
+      final i = positions[key];
+      if (i == null) continue;
+      bytes[i] += entry.freedBytes;
+      counts[i] += 1;
+      files[i] += entry.deletedFiles;
+    }
+    return List<DailyFreed>.generate(
+      30,
+      (i) => DailyFreed(
+        day: days[i],
+        freedBytes: bytes[i],
+        cleanCount: counts[i],
+        deletedFiles: files[i],
+      ),
+      growable: false,
+    );
+  }
+
+  /// Total réel libéré sur les 30 derniers jours (aucune estimation).
+  int get totalFreedBytesLast30Days => last30Days().fold<int>(
+        0,
+        (sum, day) => sum + day.freedBytes,
+      );
+
+  /// Nombre de nettoyages réellement effectués sur les 30 derniers jours.
+  int get cleanCountLast30Days => last30Days().fold<int>(
+        0,
+        (sum, day) => sum + day.cleanCount,
+      );
 
   Future<void> load() async {
     try {

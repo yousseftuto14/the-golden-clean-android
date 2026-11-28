@@ -3,41 +3,69 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'widgets.dart';
 
-/// Thème clair (défaut) et thème sombre doré, persistés localement.
-/// Aucune donnée utilisateur n'est envoyée : seul un booléen est stocké dans
-/// les préférences de l'application.
+/// Trois thèmes persistés localement : clair (défaut), or/sombre et bleu nuit.
+/// Aucune donnée utilisateur n'est envoyée : seul un petit entier est stocké
+/// dans les préférences de l'application.
 class ThemeSettings {
   ThemeSettings._();
 
-  static const String prefKey = 'dark_mode_enabled';
+  static const int modeLight = 0;
+  static const int modeDarkGold = 1;
+  static const int modeNightBlue = 2;
 
-  /// Le clair reste le défaut, même si une préférence est absente ou illisible.
-  static final ValueNotifier<bool> dark = ValueNotifier<bool>(false);
+  /// Nouvelle clé : 0 = clair, 1 = or/sombre, 2 = bleu nuit.
+  static const String prefKey = 'theme_mode';
+
+  /// Ancienne clé booléenne. Elle n'est pas supprimée et reste lisible pour
+  /// les versions précédentes : true correspondait au mode or/sombre.
+  static const String legacyPrefKey = 'dark_mode_enabled';
+
+  static final ValueNotifier<int> mode = ValueNotifier<int>(modeLight);
+
+  static bool get isDarkMode => mode.value != modeLight;
 
   static Future<void> load() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      dark.value = prefs.getBool(prefKey) ?? false;
+      final stored = prefs.getInt(prefKey);
+      if (stored == modeLight || stored == modeDarkGold || stored == modeNightBlue) {
+        mode.value = stored!;
+        return;
+      }
+      // Migration propre de l'ancien booléen, sans effacer l'ancienne clé.
+      final migrated = prefs.getBool(legacyPrefKey) == true
+          ? modeDarkGold
+          : modeLight;
+      mode.value = migrated;
+      await prefs.setInt(prefKey, migrated);
     } catch (e) {
       debugPrint('ThemeSettings.load: $e');
-      dark.value = false;
+      mode.value = modeLight;
     }
   }
 
-  static Future<void> setDarkMode(bool value) async {
-    dark.value = value;
+  static Future<void> setMode(int value) async {
+    if (value != modeLight && value != modeDarkGold && value != modeNightBlue) {
+      return;
+    }
+    mode.value = value;
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(prefKey, value);
+      await prefs.setInt(prefKey, value);
     } catch (e) {
-      debugPrint('ThemeSettings.setDarkMode: $e');
+      debugPrint('ThemeSettings.setMode: $e');
     }
   }
+
+  /// Conserve l'ancien vocabulaire pour les appelants historiques.
+  static Future<void> setDarkMode(bool value) =>
+      setMode(value ? modeDarkGold : modeLight);
 }
 
 ThemeData buildLightTheme() {
   return ThemeData(
     useMaterial3: true,
+    extensions: const <ThemeExtension<AppPalette>>[lightPalette],
     colorScheme: ColorScheme.fromSeed(
       seedColor: kGold,
       primary: kPrimary,
@@ -74,6 +102,7 @@ ThemeData buildDarkTheme() {
   return ThemeData(
     useMaterial3: true,
     brightness: Brightness.dark,
+    extensions: const <ThemeExtension<AppPalette>>[darkPalette],
     colorScheme: ColorScheme.fromSeed(
       seedColor: kDarkGold,
       brightness: Brightness.dark,
@@ -117,6 +146,58 @@ ThemeData buildDarkTheme() {
         fontWeight: FontWeight.w700,
       ),
       contentTextStyle: const TextStyle(color: kDarkText, fontSize: 13),
+    ),
+  );
+}
+
+ThemeData buildNightTheme() {
+  return ThemeData(
+    useMaterial3: true,
+    brightness: Brightness.dark,
+    extensions: const <ThemeExtension<AppPalette>>[nightPalette],
+    colorScheme: ColorScheme.fromSeed(
+      seedColor: kNightGold,
+      brightness: Brightness.dark,
+      primary: kNightGold,
+      onPrimary: kNightBackground,
+      secondary: kNightGold,
+      onSecondary: kNightBackground,
+      tertiary: kNightMint,
+      onTertiary: kNightBackground,
+      surface: kNightSurface,
+      onSurface: kNightText,
+      surfaceTint: kNightGold,
+      outline: kNightOutline,
+    ),
+    scaffoldBackgroundColor: kNightBackground,
+    canvasColor: kNightSurface,
+    cardColor: kNightSurface,
+    dividerColor: kNightOutline,
+    hintColor: kNightSecondary,
+    textTheme: Typography.material2021().black.apply(
+          bodyColor: kNightText,
+          displayColor: kNightText,
+        ),
+    appBarTheme: const AppBarTheme(
+      backgroundColor: kNightSurface,
+      foregroundColor: kNightText,
+      elevation: 0,
+      centerTitle: true,
+    ),
+    bottomNavigationBarTheme: const BottomNavigationBarThemeData(
+      selectedItemColor: kNightGold,
+      unselectedItemColor: kNightSecondary,
+      backgroundColor: kNightSurface,
+      type: BottomNavigationBarType.fixed,
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: kNightSurface,
+      titleTextStyle: const TextStyle(
+        color: kNightText,
+        fontSize: 18,
+        fontWeight: FontWeight.w700,
+      ),
+      contentTextStyle: const TextStyle(color: kNightText, fontSize: 13),
     ),
   );
 }

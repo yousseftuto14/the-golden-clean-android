@@ -272,6 +272,36 @@ class StatsService {
     }
   }
 
+  /// Exporte le journal via le plugin natif puis écrit le fichier dans
+  /// Téléchargements/The Golden Clean, comme pour les mises à jour.
+  /// Retourne le chemin du fichier, ou null si le journal est vide.
+  static Future<String?> exportLogToFile(String format) async {
+    final content = await exportLog(format);
+    final normalized = format.toLowerCase();
+    final lines = content.split('\n').where((l) => l.trim().isNotEmpty).toList();
+    if (lines.isEmpty) return null;
+    // Le CSV natif contient toujours son en-tête, même sans aucune ligne.
+    if (normalized == 'csv' &&
+        lines.length == 1 &&
+        lines.first.startsWith('horodatage;')) {
+      return null;
+    }
+    try {
+      final base = await getDownloadsDirectory();
+      final dir = Directory('$base${Platform.pathSeparator}The Golden Clean');
+      if (!await dir.exists()) await dir.create(recursive: true);
+      final stamp = DateTime.now().toIso8601String().replaceAll(':', '-');
+      final file = File(
+        '${dir.path}${Platform.pathSeparator}journal_$stamp.$normalized',
+      );
+      await file.writeAsString(content);
+      return file.path;
+    } catch (e) {
+      debugPrint('exportLogToFile: $e');
+      return null;
+    }
+  }
+
   static Future<List<String>> getVersionHistory() async {
     try {
       final list =

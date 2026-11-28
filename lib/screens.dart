@@ -443,6 +443,21 @@ class _CleaningScreenState extends State<CleaningScreen> {
             ),
           ),
           const SizedBox(height: 14),
+          AccessibleButton(
+            label: 'ASSISTANT GUIDÉ',
+            icon: Icons.flag,
+            filled: false,
+            tooltip: 'Parcours pas à pas : analyse, choix explicite, résumé et confirmation',
+            onPressed: () {
+              HapticSettings.tap();
+              Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (_) => const GuidedCleanScreen(),
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 14),
           if (!_hasAccess)
             SectionCard(
               title: 'Accès aux fichiers du téléphone',
@@ -567,37 +582,84 @@ class _CleaningScreenState extends State<CleaningScreen> {
             animation: cleanHistory,
             builder: (context, _) {
               final values = cleanHistory.freedValues;
-              return SectionCard(
-                title: 'Espace libéré au fil des nettoyages',
-                icon: Icons.bar_chart,
-                child: values.isEmpty
-                    ? Text(
-                        'Aucun nettoyage pour le moment',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: AppColors.muted(context),
-                        ),
-                      )
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          FreedBars(
-                            values: values,
-                            color: AppColors.primary(context),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            'Total libéré : '
-                            '${formatBytes(cleanHistory.totalFreedBytes)} · '
-                            '${values.length} nettoyage(s) enregistré(s)',
+              final days = cleanHistory.last30Days();
+              final total30 = days.fold<int>(0, (sum, d) => sum + d.freedBytes);
+              final cleans30 = days.fold<int>(0, (sum, d) => sum + d.cleanCount);
+              final activeDays = days.where((d) => !d.isEmpty).length;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SectionCard(
+                    title: 'Espace libéré au fil des nettoyages',
+                    icon: Icons.bar_chart,
+                    child: values.isEmpty
+                        ? Text(
+                            'Aucun nettoyage pour le moment',
                             style: TextStyle(
                               fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.primary(context),
+                              color: AppColors.muted(context),
                             ),
+                          )
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              FreedBars(
+                                values: values,
+                                color: AppColors.primary(context),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                'Total libéré : '
+                                '${formatBytes(cleanHistory.totalFreedBytes)} · '
+                                '${values.length} nettoyage(s) enregistré(s)',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.primary(context),
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
+                  ),
+                  SectionCard(
+                    title: 'Statistiques des 30 derniers jours',
+                    icon: Icons.date_range,
+                    child: cleans30 == 0
+                        ? Text(
+                            'Aucun nettoyage pour le moment',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: AppColors.muted(context),
+                            ),
+                          )
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '$cleans30 nettoyage(s) · $activeDays jour(s) actif(s)',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: AppColors.ink(context),
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'Total réel libéré : ${formatBytes(total30)}',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.mint(context),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              DailyFreedBars(
+                                days: days,
+                                color: AppColors.mint(context),
+                              ),
+                            ],
+                          ),
+                  ),
+                ],
               );
             },
           ),
@@ -755,6 +817,7 @@ class LogScreen extends StatefulWidget {
 
 class _LogScreenState extends State<LogScreen> {
   List<CleanLogEntry> _entries = [];
+  String _message = '';
 
   @override
   void initState() {
@@ -768,6 +831,15 @@ class _LogScreenState extends State<LogScreen> {
     setState(() => _entries = list);
   }
 
+  Future<void> _export(String format) async {
+    HapticSettings.tap();
+    final path = await StatsService.exportLogToFile(format);
+    if (!mounted) return;
+    setState(() => _message = path == null
+        ? 'Journal vide, rien à exporter.'
+        : 'Exporté : $path');
+  }
+
   @override
   Widget build(BuildContext context) {
     return RefreshIndicator(
@@ -775,6 +847,61 @@ class _LogScreenState extends State<LogScreen> {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          SectionCard(
+            title: 'Exporter le journal',
+            icon: Icons.file_download,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Fichier écrit dans Téléchargements/The Golden Clean.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.muted(context),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    AccessibleButton(
+                      label: 'TXT',
+                      icon: Icons.description,
+                      filled: false,
+                      tooltip: 'Exporter le journal en texte',
+                      onPressed: () => _export('txt'),
+                    ),
+                    AccessibleButton(
+                      label: 'JSON',
+                      icon: Icons.data_object,
+                      filled: false,
+                      tooltip: 'Exporter le journal en JSON',
+                      onPressed: () => _export('json'),
+                    ),
+                    AccessibleButton(
+                      label: 'CSV',
+                      icon: Icons.table_chart,
+                      filled: false,
+                      tooltip: 'Exporter le journal en CSV',
+                      onPressed: () => _export('csv'),
+                    ),
+                  ],
+                ),
+                if (_message.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    _message,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.muted(context),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
           SectionCard(
             title: 'Journal des nettoyages',
             icon: Icons.article,
@@ -897,17 +1024,26 @@ class AboutScreen extends StatelessWidget {
             },
           ),
         ),
-        ValueListenableBuilder<bool>(
-          valueListenable: ThemeSettings.dark,
-          builder: (context, isDark, _) => SectionCard(
+        ValueListenableBuilder<int>(
+          valueListenable: ThemeSettings.mode,
+          builder: (context, mode, _) => SectionCard(
             title: 'Apparence',
-            icon: isDark ? Icons.dark_mode : Icons.light_mode,
-            child: AccessibleSwitchTile(
-              value: isDark,
-              onChanged: (v) => ThemeSettings.setDarkMode(v),
-              title: 'Thème sombre doré',
-              subtitle: 'Fond sombre chaud et or clair · le clair reste le défaut',
-              icon: isDark ? Icons.dark_mode : Icons.light_mode,
+            icon: mode == ThemeSettings.modeLight
+                ? Icons.light_mode
+                : (mode == ThemeSettings.modeNightBlue
+                    ? Icons.bedtime
+                    : Icons.dark_mode),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Choisis le thème. Le clair reste le défaut ; ton choix est '
+                  'conservé sur le téléphone.',
+                  style: TextStyle(fontSize: 12, color: AppColors.muted(context)),
+                ),
+                const SizedBox(height: 12),
+                _ThemeModeSelector(mode: mode),
+              ],
             ),
           ),
         ),
@@ -1034,4 +1170,646 @@ class _Bullet extends StatelessWidget {
           ],
         ),
       );
+}
+
+class _ThemeOption {
+  const _ThemeOption(this.value, this.label, this.icon, this.tooltip);
+
+  final int value;
+  final String label;
+  final IconData icon;
+  final String tooltip;
+}
+
+/// Sélecteur de thème en boutons segmentés : 48 dp, tooltip et Semantics.
+class _ThemeModeSelector extends StatelessWidget {
+  const _ThemeModeSelector({required this.mode});
+
+  final int mode;
+
+  static const List<_ThemeOption> _options = <_ThemeOption>[
+    _ThemeOption(
+      ThemeSettings.modeLight,
+      'CLAIR',
+      Icons.light_mode,
+      'Fond clair ivoire et accents or',
+    ),
+    _ThemeOption(
+      ThemeSettings.modeDarkGold,
+      'OR/SOMBRE',
+      Icons.dark_mode,
+      'Fond sombre chaud et or clair',
+    ),
+    _ThemeOption(
+      ThemeSettings.modeNightBlue,
+      'BLEU NUIT',
+      Icons.bedtime,
+      'Fond bleu nuit, panneaux bleus et accents or',
+    ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final option in _options)
+          Semantics(
+            button: true,
+            selected: mode == option.value,
+            label: '${option.label}. ${option.tooltip}',
+            child: Tooltip(
+              message: option.tooltip,
+              child: SizedBox(
+                height: kMinTouchTarget,
+                child: ElevatedButton.icon(
+                  onPressed: () {
+                    HapticSettings.tap();
+                    ThemeSettings.setMode(option.value);
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: mode == option.value
+                        ? AppColors.primary(context)
+                        : AppColors.surface(context),
+                    foregroundColor: mode == option.value
+                        ? AppColors.onPrimary(context)
+                        : AppColors.primary(context),
+                    side: mode == option.value
+                        ? null
+                        : BorderSide(color: AppColors.outline(context)),
+                    minimumSize: const Size(120, kMinTouchTarget),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: Icon(option.icon, size: 18),
+                  label: Text(option.label, style: const TextStyle(fontSize: 12)),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Parcours guidé du nettoyage : introduction -> analyse -> sélection
+/// explicite -> résumé exact -> confirmation -> nettoyage -> résultat réel.
+class GuidedCleanScreen extends StatefulWidget {
+  const GuidedCleanScreen({super.key});
+
+  @override
+  State<GuidedCleanScreen> createState() => _GuidedCleanScreenState();
+}
+
+class _GuidedCleanScreenState extends State<GuidedCleanScreen> {
+  static const int _totalSteps = 7;
+
+  /// Seules ces catégories peuvent être pré-cochées par l'action « sélection
+  /// sûre ». Jamais tout n'est coché, et l'utilisateur doit confirmer.
+  static const Set<String> _safeIds = <String>{
+    'app_cache',
+    'thumbnails',
+    'app_caches',
+  };
+
+  int _step = 0;
+  bool _scanning = false;
+  bool _cleaning = false;
+  bool _hasAccess = false;
+  List<CleanCategory> _categories = <CleanCategory>[];
+  final Set<String> _selected = <String>{};
+  CleanResult? _result;
+
+  List<CleanCategory> get _chosen =>
+      _categories.where((c) => _selected.contains(c.id)).toList();
+
+  Future<void> _analyse() async {
+    if (!mounted) return;
+    setState(() => _scanning = true);
+    final access = await StatsService.hasStorageAccess();
+    final list = await StatsService.scanCleanables();
+    if (!mounted) return;
+    setState(() {
+      _hasAccess = access;
+      _categories = list;
+      // Par défaut, aucune case n'est cochée.
+      _selected.clear();
+      _scanning = false;
+    });
+  }
+
+  void _goTo(int step) {
+    HapticSettings.tap();
+    setState(() => _step = step.clamp(0, _totalSteps - 1));
+  }
+
+  Future<void> _requestAccess() async {
+    HapticSettings.tap();
+    await StatsService.requestStorageAccess();
+    await Future<void>.delayed(const Duration(seconds: 2));
+    await _analyse();
+  }
+
+  void _selectSafe() {
+    HapticSettings.tap();
+    setState(() {
+      _selected
+        ..clear()
+        ..addAll(
+          _categories
+              .where((c) => _safeIds.contains(c.id))
+              .map((c) => c.id),
+        );
+    });
+  }
+
+  Future<void> _confirm() async {
+    final chosen = _chosen;
+    if (chosen.isEmpty) return;
+    HapticSettings.light();
+    final files = chosen.fold<int>(0, (sum, c) => sum + c.fileCount);
+    final bytes = chosen.fold<int>(0, (sum, c) => sum + c.bytes);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('Confirmation finale'),
+        content: Text(
+          '$files fichiers · ${formatBytes(bytes)} vont être supprimés.\n\n'
+          'Cette action est définitive. Aucun fichier système n\'est concerné.',
+          style: const TextStyle(fontSize: 13),
+        ),
+        actionsPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        actions: [
+          AccessibleButton(
+            label: 'ANNULER',
+            icon: Icons.close,
+            filled: false,
+            onPressed: () => Navigator.pop(ctx, false),
+          ),
+          const SizedBox(width: 12),
+          AccessibleButton(
+            label: 'SUPPRIMER',
+            icon: Icons.delete_forever,
+            destructive: true,
+            onPressed: () => Navigator.pop(ctx, true),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await _runClean();
+  }
+
+  Future<void> _runClean() async {
+    if (_selected.isEmpty) return;
+    setState(() {
+      _cleaning = true;
+      _result = null;
+      _step = 5;
+    });
+    final result = await StatsService.cleanSelected(_selected.toList());
+    if (!mounted) return;
+    setState(() {
+      _cleaning = false;
+      _result = result;
+      _step = 6;
+    });
+    // Source unique du graphique : le gain réellement mesuré.
+    await cleanHistory.record(result);
+    await _analyse();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Assistant guidé'),
+        leading: AccessibleIconButton(
+          icon: Icons.arrow_back,
+          label: 'Retour au nettoyage',
+          onPressed: _cleaning ? null : () => Navigator.of(context).pop(),
+          color: Theme.of(context).brightness == Brightness.dark
+              ? AppColors.primary(context)
+              : const Color(0xFFFFF9E6),
+        ),
+      ),
+      // Retour Android : on ne quitte pas le parcours pendant la suppression.
+      body: PopScope<bool>(
+        canPop: !_cleaning,
+        onPopInvokedWithResult: (didPop, result) {
+          if (!didPop) HapticSettings.tap();
+        },
+        child: RefreshIndicator(
+          onRefresh: _analyse,
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              _StepIndicator(step: _step),
+              const SizedBox(height: 14),
+              ..._buildStep(),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _buildStep() {
+    switch (_step) {
+      case 0:
+        return [
+          SectionCard(
+            title: 'Étape 1 · Introduction',
+            icon: Icons.flag,
+            child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Sept étapes pour nettoyer sans surprise : analyse, choix '
+                  'explicite, résumé exact, confirmation, nettoyage et résultat.',
+                  style: TextStyle(fontSize: 13),
+                ),
+                SizedBox(height: 10),
+                Text(
+                  'Rien n’est coché automatiquement. Aucun fichier système ni '
+                  'dossier privé des autres applications n’est touché : sans '
+                  'root, Android l’interdit.',
+                  style: TextStyle(fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+          AccessibleButton(
+            label: 'COMMENCER',
+            icon: Icons.play_arrow,
+            tooltip: 'Lancer l’analyse guidée',
+            onPressed: () {
+              _goTo(1);
+              _analyse();
+            },
+          ),
+        ];
+
+      case 1:
+        final detected = _categories.fold<int>(
+          0,
+          (sum, c) => sum + c.bytes,
+        );
+        return [
+          if (!_hasAccess)
+            SectionCard(
+              title: 'Accès aux fichiers',
+              icon: Icons.folder_shared,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Autorisation « Tous les fichiers » '
+                    '(MANAGE_EXTERNAL_STORAGE) : écran Android officiel, '
+                    'uniquement pour les caches publics et les fichiers choisis.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  const SizedBox(height: 12),
+                  AccessibleButton(
+                    label: 'AUTORISER L’ACCÈS',
+                    icon: Icons.lock_open,
+                    tooltip: 'Demander l’accès aux fichiers publics via Android',
+                    onPressed: _requestAccess,
+                  ),
+                ],
+              ),
+            ),
+          SectionCard(
+            title: 'Étape 2 · Analyse réelle',
+            icon: Icons.search,
+            child: _scanning
+                ? Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Center(
+                      child: CircularProgressIndicator(
+                        color: AppColors.primary(context),
+                      ),
+                    ),
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${_categories.length} catégories analysées · '
+                        '${formatBytes(detected)} détectés',
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                      if (_categories.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Text(
+                            'Aucun élément détecté.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppColors.muted(context),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+          ),
+          AccessibleButton(
+            label: 'CHOISIR LES ÉLÉMENTS',
+            icon: Icons.arrow_forward,
+            filled: false,
+            tooltip: 'Ouvrir la sélection explicite des catégories',
+            onPressed: _scanning ? null : () => _goTo(2),
+          ),
+        ];
+
+      case 2:
+        return [
+          SectionCard(
+            title: 'Étape 3 · Sélection explicite',
+            icon: Icons.checklist,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Aucune case n’est cochée automatiquement. Coche uniquement '
+                  'ce que tu veux supprimer.',
+                  style: const TextStyle(fontSize: 12),
+                ),
+                const SizedBox(height: 10),
+                AccessibleButton(
+                  label: 'SÉLECTION SÛRE',
+                  icon: Icons.verified_user,
+                  filled: false,
+                  tooltip: 'Coche seulement le cache de l’application, les '
+                      'miniatures et les caches publics',
+                  onPressed: _categories.isEmpty ? null : _selectSafe,
+                ),
+                const SizedBox(height: 8),
+                if (_categories.isEmpty)
+                  Text(
+                    'Aucun élément détecté.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.muted(context),
+                    ),
+                  )
+                else
+                  ..._categories.map(
+                    (c) => AccessibleCheckboxTile(
+                      value: _selected.contains(c.id),
+                      onChanged: (value) => setState(() {
+                        if (value == true) {
+                          _selected.add(c.id);
+                        } else {
+                          _selected.remove(c.id);
+                        }
+                      }),
+                      icon: c.id == 'old_apks'
+                          ? Icons.android
+                          : Icons.delete_sweep,
+                      title: c.title,
+                      subtitle: '${c.description}\n'
+                          '${c.fileCount} fichiers · ${formatBytes(c.bytes)}',
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: AccessibleButton(
+                  label: 'RETOUR',
+                  icon: Icons.arrow_back,
+                  filled: false,
+                  onPressed: () => _goTo(1),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: AccessibleButton(
+                  label: 'VOIR LE RÉSUMÉ',
+                  icon: Icons.receipt_long,
+                  tooltip: 'Afficher le résumé exact avant suppression',
+                  onPressed: _selected.isEmpty ? null : () => _goTo(3),
+                ),
+              ),
+            ],
+          ),
+        ];
+
+      case 3:
+        final chosen = _chosen;
+        final files = chosen.fold<int>(0, (sum, c) => sum + c.fileCount);
+        final bytes = chosen.fold<int>(0, (sum, c) => sum + c.bytes);
+        return [
+          SectionCard(
+            title: 'Étape 4 · Résumé exact',
+            icon: Icons.description,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '$files fichiers · ${formatBytes(bytes)}',
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                ...chosen.map(
+                  (c) => Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(
+                      '${c.title} : ${c.fileCount} fichiers · '
+                      '${formatBytes(c.bytes)}',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Chiffres issus de l’analyse réelle. Le gain final est '
+                  'mesuré après la suppression.',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppColors.muted(context),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: AccessibleButton(
+                  label: 'MODIFIER',
+                  icon: Icons.edit,
+                  filled: false,
+                  onPressed: () => _goTo(2),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: AccessibleButton(
+                  label: 'CONTINUER',
+                  icon: Icons.arrow_forward,
+                  onPressed: () => _goTo(4),
+                ),
+              ),
+            ],
+          ),
+        ];
+
+      case 4:
+        final chosen = _chosen;
+        final files = chosen.fold<int>(0, (sum, c) => sum + c.fileCount);
+        final bytes = chosen.fold<int>(0, (sum, c) => sum + c.bytes);
+        return [
+          SectionCard(
+            title: 'Étape 5 · Confirmation',
+            icon: Icons.verified_user,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '$files fichiers · ${formatBytes(bytes)} vont être '
+                  'supprimés définitivement.',
+                  style: const TextStyle(fontSize: 13),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Dernière vérification : aucun fichier système, aucun root, '
+                  'aucun dossier privé d’une autre application.',
+                  style: TextStyle(fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+          AccessibleButton(
+            label: 'CONFIRMER LA SUPPRESSION',
+            icon: Icons.delete_forever,
+            destructive: true,
+            tooltip: 'Une dernière confirmation s’affiche avant la suppression',
+            onPressed: _confirm,
+          ),
+          const SizedBox(height: 10),
+          AccessibleButton(
+            label: 'ANNULER',
+            icon: Icons.close,
+            filled: false,
+            onPressed: () => _goTo(2),
+          ),
+        ];
+
+      case 5:
+        return [
+          SectionCard(
+            title: 'Étape 6 · Nettoyage en cours',
+            icon: Icons.cleaning_services,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: CircularProgressIndicator(
+                    color: AppColors.primary(context),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Suppression des catégories choisies…',
+                  style: TextStyle(fontSize: 13),
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
+          ),
+        ];
+
+      case 6:
+        final result = _result;
+        return [
+          if (result != null)
+            SectionCard(
+              title: 'Étape 7 · Résultat réel',
+              icon: Icons.check_circle,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${formatBytes(result.freedBytes)} libérés · '
+                    '${result.deletedFiles} fichiers supprimés',
+                    style: TextStyle(
+                      color: AppColors.mint(context),
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  ...result.entries.take(6).map(
+                        (e) => Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Text(
+                            '${e.time} · ${e.action} · ${e.detail}',
+                            style: const TextStyle(fontSize: 11),
+                          ),
+                        ),
+                      ),
+                ],
+              ),
+            ),
+          AccessibleButton(
+            label: 'TERMINER',
+            icon: Icons.check,
+            tooltip: 'Retour au nettoyage',
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+        ];
+
+      default:
+        return <Widget>[];
+    }
+  }
+}
+
+class _StepIndicator extends StatelessWidget {
+  const _StepIndicator({required this.step});
+
+  final int step;
+
+  @override
+  Widget build(BuildContext context) {
+    const total = 7;
+    final label = 'Étape ${step + 1} sur $total';
+    return Semantics(
+      label: label,
+      child: Tooltip(
+        message: label,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                color: AppColors.muted(context),
+              ),
+            ),
+            const SizedBox(height: 8),
+            LinearProgressIndicator(
+              value: (step + 1) / total,
+              minHeight: 6,
+              backgroundColor: AppColors.backgroundDeep(context),
+              valueColor: AlwaysStoppedAnimation<Color>(
+                AppColors.primary(context),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

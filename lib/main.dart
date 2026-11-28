@@ -27,14 +27,18 @@ class TheGoldenCleanApp extends StatelessWidget {
   Widget build(BuildContext context) {
     // La bascule de thème est appliquée au MaterialApp sans reconstruire
     // la navigation : le splash et les dialogues restent inchangés.
-    return ValueListenableBuilder<bool>(
-      valueListenable: ThemeSettings.dark,
-      builder: (context, isDark, _) => MaterialApp(
+    return ValueListenableBuilder<int>(
+      valueListenable: ThemeSettings.mode,
+      builder: (context, mode, _) => MaterialApp(
         debugShowCheckedModeBanner: false,
         title: AppConfig.appName,
         theme: buildLightTheme(),
-        darkTheme: buildDarkTheme(),
-        themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+        darkTheme: mode == ThemeSettings.modeNightBlue
+            ? buildNightTheme()
+            : buildDarkTheme(),
+        themeMode: mode == ThemeSettings.modeLight
+            ? ThemeMode.light
+            : ThemeMode.dark,
         home: const GoldenSplashScreen(child: MainShell()),
       ),
     );

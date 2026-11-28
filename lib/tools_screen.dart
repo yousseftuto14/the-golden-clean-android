@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 
 import 'models.dart';
@@ -140,20 +138,12 @@ class _ToolsScreenState extends State<ToolsScreen> {
   }
 
   Future<void> _export(String format) async {
-    final content = await StatsService.exportLog(format);
-    if (content.isEmpty) {
-      if (!mounted) return;
-      setState(() => _message = 'Journal vide, rien à exporter.');
-      return;
-    }
-    final base = await StatsService.getDownloadsDirectory();
-    final dir = Directory('$base/The Golden Clean');
-    if (!await dir.exists()) await dir.create(recursive: true);
-    final stamp = DateTime.now().toIso8601String().replaceAll(':', '-');
-    final file = File('${dir.path}/journal_$stamp.$format');
-    await file.writeAsString(content);
+    HapticSettings.tap();
+    final path = await StatsService.exportLogToFile(format);
     if (!mounted) return;
-    setState(() => _message = 'Exporté : ${file.path}');
+    setState(() => _message = path == null
+        ? 'Journal vide, rien à exporter.'
+        : 'Exporté : $path');
   }
 
   @override

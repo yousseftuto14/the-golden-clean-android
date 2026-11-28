@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import 'clean_history.dart';
 import 'models.dart';
 
 // Palette claire historique (inchangée).
@@ -27,8 +28,147 @@ const Color kDarkMuted = Color(0xFFC2B18A);
 const Color kDarkOutline = Color(0xFF5B4826);
 const Color kDarkDestructive = Color(0xFFFF8A80);
 
+// Palette « Bleu Nuit » : fond très bleu, panneaux légèrement plus clairs,
+// bordures franches, texte clair, or et sauge conservés.
+const Color kNightBackground = Color(0xFF0B1220);
+const Color kNightSurface = Color(0xFF121E33);
+const Color kNightOutline = Color(0xFF2A3B5C);
+const Color kNightText = Color(0xFFEAF1FF);
+const Color kNightSecondary = Color(0xFF9FB3D9);
+const Color kNightGold = Color(0xFFE3BA55);
+const Color kNightGoldLight = Color(0xFFF6E7B4);
+const Color kNightMint = Color(0xFF5E9E86);
+
+/// Palette sémantique fournie par le [Theme] courant. Trois thèmes coexistent
+/// (clair, or/sombre, bleu nuit) : les couleurs sont donc résolues depuis le
+/// thème et non depuis une simple bascule clair/sombre.
+@immutable
+class AppPalette extends ThemeExtension<AppPalette> {
+  const AppPalette({
+    required this.primary,
+    required this.gold,
+    required this.goldLight,
+    required this.sky,
+    required this.mint,
+    required this.background,
+    required this.backgroundDeep,
+    required this.surface,
+    required this.ink,
+    required this.muted,
+    required this.destructive,
+    required this.onPrimary,
+    required this.outline,
+  });
+
+  final Color primary;
+  final Color gold;
+  final Color goldLight;
+  final Color sky;
+  final Color mint;
+  final Color background;
+  final Color backgroundDeep;
+  final Color surface;
+  final Color ink;
+  final Color muted;
+  final Color destructive;
+  final Color onPrimary;
+  final Color outline;
+
+  static AppPalette of(BuildContext context) =>
+      Theme.of(context).extension<AppPalette>() ?? lightPalette;
+
+  @override
+  AppPalette copyWith({
+    Color? primary,
+    Color? gold,
+    Color? goldLight,
+    Color? sky,
+    Color? mint,
+    Color? background,
+    Color? backgroundDeep,
+    Color? surface,
+    Color? ink,
+    Color? muted,
+    Color? destructive,
+    Color? onPrimary,
+    Color? outline,
+  }) {
+    return AppPalette(
+      primary: primary ?? this.primary,
+      gold: gold ?? this.gold,
+      goldLight: goldLight ?? this.goldLight,
+      sky: sky ?? this.sky,
+      mint: mint ?? this.mint,
+      background: background ?? this.background,
+      backgroundDeep: backgroundDeep ?? this.backgroundDeep,
+      surface: surface ?? this.surface,
+      ink: ink ?? this.ink,
+      muted: muted ?? this.muted,
+      destructive: destructive ?? this.destructive,
+      onPrimary: onPrimary ?? this.onPrimary,
+      outline: outline ?? this.outline,
+    );
+  }
+
+  /// Les palettes sont discrètes : pas d'interpolation de couleurs pendant
+  /// les transitions de thème.
+  @override
+  AppPalette lerp(AppPalette? other, double t) {
+    if (other is! AppPalette || t < 0.5) return this;
+    return other;
+  }
+}
+
+const AppPalette lightPalette = AppPalette(
+  primary: kPrimary,
+  gold: kGold,
+  goldLight: kGoldLight,
+  sky: kSky,
+  mint: kMint,
+  background: kBackground,
+  backgroundDeep: kBackgroundDeep,
+  surface: Colors.white,
+  ink: kInk,
+  muted: Colors.black54,
+  destructive: Color(0xFFD81B60),
+  onPrimary: Colors.white,
+  outline: Color(0xFFE8DDBF),
+);
+
+const AppPalette darkPalette = AppPalette(
+  primary: kDarkGold,
+  gold: kDarkGold,
+  goldLight: kDarkText,
+  sky: kDarkSky,
+  mint: kDarkMint,
+  background: kDarkBackground,
+  backgroundDeep: kDarkSurfaceSoft,
+  surface: kDarkSurface,
+  ink: kDarkText,
+  muted: kDarkMuted,
+  destructive: kDarkDestructive,
+  onPrimary: kDarkBackground,
+  outline: kDarkOutline,
+);
+
+const AppPalette nightPalette = AppPalette(
+  primary: kNightGold,
+  gold: kNightGold,
+  goldLight: kNightGoldLight,
+  sky: kNightSecondary,
+  mint: kNightMint,
+  background: kNightBackground,
+  backgroundDeep: kNightSurface,
+  surface: kNightSurface,
+  ink: kNightText,
+  muted: kNightSecondary,
+  destructive: Color(0xFFFF9A8A),
+  onPrimary: kNightBackground,
+  outline: kNightOutline,
+);
+
 /// Couleurs sémantiques résolues depuis le [Theme] courant.
-/// Le mode clair reste le défaut ; le mode sombre est choisi dans À propos.
+/// Le mode clair reste le défaut ; les deux modes sombres sont choisis dans À propos.
 class AppColors {
   const AppColors._();
 
@@ -36,38 +176,38 @@ class AppColors {
       Theme.of(context).brightness == Brightness.dark;
 
   static Color primary(BuildContext context) =>
-      dark(context) ? kDarkGold : kPrimary;
+      AppPalette.of(context).primary;
 
-  static Color gold(BuildContext context) =>
-      dark(context) ? kDarkGold : kGold;
+  static Color gold(BuildContext context) => AppPalette.of(context).gold;
 
   static Color goldLight(BuildContext context) =>
-      dark(context) ? kDarkText : kGoldLight;
+      AppPalette.of(context).goldLight;
 
-  static Color sky(BuildContext context) => dark(context) ? kDarkSky : kSky;
+  static Color sky(BuildContext context) => AppPalette.of(context).sky;
 
-  static Color mint(BuildContext context) => dark(context) ? kDarkMint : kMint;
+  static Color mint(BuildContext context) => AppPalette.of(context).mint;
 
   static Color background(BuildContext context) =>
-      dark(context) ? kDarkBackground : kBackground;
+      AppPalette.of(context).background;
 
   static Color backgroundDeep(BuildContext context) =>
-      dark(context) ? kDarkSurfaceSoft : kBackgroundDeep;
+      AppPalette.of(context).backgroundDeep;
 
-  static Color surface(BuildContext context) =>
-      dark(context) ? kDarkSurface : Colors.white;
+  static Color surface(BuildContext context) => AppPalette.of(context).surface;
 
-  static Color ink(BuildContext context) => dark(context) ? kDarkText : kInk;
+  static Color ink(BuildContext context) => AppPalette.of(context).ink;
 
-  static Color muted(BuildContext context) =>
-      dark(context) ? kDarkMuted : Colors.black54;
+  static Color muted(BuildContext context) => AppPalette.of(context).muted;
 
   static Color destructive(BuildContext context) =>
-      dark(context) ? kDarkDestructive : const Color(0xFFD81B60);
+      AppPalette.of(context).destructive;
+
+  /// Bordure des panneaux, adaptée au thème (Bleu Nuit : #2A3B5C).
+  static Color outline(BuildContext context) => AppPalette.of(context).outline;
 
   /// Couleur de premier plan sur un bouton plein (or).
   static Color onPrimary(BuildContext context) =>
-      dark(context) ? kDarkBackground : Colors.white;
+      AppPalette.of(context).onPrimary;
 }
 
 class SectionCard extends StatelessWidget {
@@ -90,6 +230,7 @@ class SectionCard extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 16),
       decoration: BoxDecoration(
         color: AppColors.surface(context),
+        border: Border.all(color: AppColors.outline(context)),
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
@@ -300,6 +441,65 @@ class FreedBars extends StatelessWidget {
             painter: _FreedBarsPainter(values: values, color: color),
             child: const SizedBox.expand(),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Barres réelles par jour sur 30 journées calendaires.
+/// Un jour sans nettoyage est une barre à zéro : aucune valeur n'est inventée.
+class DailyFreedBars extends StatelessWidget {
+  final List<DailyFreed> days;
+  final Color color;
+  final double height;
+
+  const DailyFreedBars({
+    super.key,
+    required this.days,
+    required this.color,
+    this.height = 110,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final active = days.where((d) => !d.isEmpty).length;
+    final cleanings = days.fold<int>(0, (sum, d) => sum + d.cleanCount);
+    final total = days.fold<int>(0, (sum, d) => sum + d.freedBytes);
+    final label = '30 derniers jours : $active jour(s) avec nettoyage, '
+        '$cleanings nettoyage(s), ${formatBytes(total)} libérés au total';
+    return Semantics(
+      label: label,
+      child: Tooltip(
+        message: label,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: height,
+              child: CustomPaint(
+                painter: _FreedBarsPainter(
+                  values: days.map((d) => d.freedBytes.toDouble()).toList(),
+                  color: color,
+                ),
+                child: const SizedBox.expand(),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'J-29',
+                  style: TextStyle(fontSize: 10, color: AppColors.muted(context)),
+                ),
+                Text(
+                  'Aujourd’hui',
+                  style: TextStyle(fontSize: 10, color: AppColors.muted(context)),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );
