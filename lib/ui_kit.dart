@@ -114,25 +114,31 @@ class AccessibleButton extends StatelessWidget {
         ? AppColors.onPrimary(context)
         : AppColors.primary(context);
 
+    final lowInk = AppColors.lowInk(context);
+    final radius = Radius.circular(AppColors.cornerRadius(context, 12));
     final style = filled || destructive
         ? ElevatedButton.styleFrom(
             backgroundColor: background,
-            disabledBackgroundColor: background.withAlpha(80),
+            disabledBackgroundColor:
+                lowInk ? background : background.withAlpha(80),
+            disabledForegroundColor: foreground,
             foregroundColor: foreground,
+            elevation: lowInk ? 0 : null,
+            shadowColor: lowInk ? Colors.transparent : null,
             minimumSize: const Size(72, kMinTouchTarget),
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.all(radius)),
           )
         : OutlinedButton.styleFrom(
             foregroundColor: foreground,
-            side: BorderSide(color: AppColors.primary(context).withAlpha(90)),
+            side: BorderSide(
+              color: lowInk
+                  ? AppColors.outline(context)
+                  : AppColors.primary(context).withAlpha(90),
+            ),
             minimumSize: const Size(72, kMinTouchTarget),
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.all(radius)),
           );
 
     final Widget button = busy

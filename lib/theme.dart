@@ -62,6 +62,69 @@ class ThemeSettings {
       setMode(value ? modeDarkGold : modeLight);
 }
 
+/// Mode « faible encre » : uniquement visuel. Il réduit ombres, dégradés et
+/// transparences, sans toucher au nettoyage, à la surveillance des stats ni au
+/// splash natif Android. Compatible avec les trois thèmes.
+class LowInkSettings {
+  LowInkSettings._();
+
+  static const String prefKey = 'low_ink';
+
+  static final ValueNotifier<bool> enabled = ValueNotifier<bool>(false);
+
+  static Future<void> load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      enabled.value = prefs.getBool(prefKey) ?? false;
+    } catch (e) {
+      debugPrint('LowInkSettings.load: $e');
+      enabled.value = false;
+    }
+  }
+
+  static Future<void> setEnabled(bool value) async {
+    enabled.value = value;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(prefKey, value);
+    } catch (e) {
+      debugPrint('LowInkSettings.setEnabled: $e');
+    }
+  }
+}
+
+/// Applique le mode faible encre à un ThemeData déjà construit. Les palettes
+/// sémantiques sont remplacées par une copie à `lowInk = true` : les widgets
+/// personnalisés lisent ce drapeau via `AppColors.lowInk(context)` et se
+/// reconstruisent donc avec le thème, sans dépendance circulaire.
+ThemeData applyLowInk(ThemeData theme, bool enabled) {
+  if (!enabled) return theme;
+  final extensions = Map<Object, ThemeExtension<dynamic>>.from(theme.extensions);
+  for (final key in extensions.keys.toList()) {
+    final value = extensions[key];
+    if (value is AppPalette) extensions[key] = value.copyWith(lowInk: true);
+  }
+  return theme.copyWith(
+    extensions: extensions.values,
+    splashFactory: NoSplash.splashFactory,
+    cardTheme: theme.cardTheme.copyWith(
+      elevation: 0,
+      shadowColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+    ),
+    dialogTheme: theme.dialogTheme.copyWith(
+      elevation: 0,
+      shadowColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+    ),
+    appBarTheme: theme.appBarTheme.copyWith(
+      elevation: 0,
+      shadowColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+    ),
+  );
+}
+
 ThemeData buildLightTheme() {
   return ThemeData(
     useMaterial3: true,

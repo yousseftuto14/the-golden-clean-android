@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'clean_history.dart';
+import 'clean_profiles.dart';
 import 'config.dart';
 import 'models.dart';
 import 'services.dart';
@@ -169,14 +170,7 @@ class _BrandHeader extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
       padding: const EdgeInsets.all(20),
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          colors: [kPrimary, kSky],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.all(Radius.circular(22)),
-      ),
+      decoration: brandDecoration(context),
       child: const Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -325,11 +319,31 @@ class _CleaningScreenState extends State<CleaningScreen> {
   bool _cleaning = false;
   bool _hasAccess = false;
   CleanResult? _result;
+  List<CleanProfile> _profiles = <CleanProfile>[];
+  final TextEditingController _profileNameController = TextEditingController();
+  String _profileMessage = '';
 
   @override
   void initState() {
     super.initState();
+    cleanProfilesRevision.addListener(_onProfilesChanged);
     _prepare();
+    _loadProfiles();
+  }
+
+  @override
+  void dispose() {
+    cleanProfilesRevision.removeListener(_onProfilesChanged);
+    _profileNameController.dispose();
+    super.dispose();
+  }
+
+  void _onProfilesChanged() => _loadProfiles();
+
+  Future<void> _loadProfiles() async {
+    final list = await loadProfiles();
+    if (!mounted) return;
+    setState(() => _profiles = list);
   }
 
   Future<void> _prepare() async {
@@ -409,6 +423,98 @@ class _CleaningScreenState extends State<CleaningScreen> {
     }
   }
 
+  /// Enregistre la sélection courante sous le nom saisi. Ne lance aucun
+  /// nettoyage : les profils ne sont que des raccourcis de sélection.
+  Future<void> _saveProfile() async {
+    HapticSettings.tap();
+    final name = _profileNameController.text.trim();
+    if (name.isEmpty) {
+      setState(() => _profileMessage = 'Donne un nom au profil.');
+      return;
+    }
+    if (_selected.isEmpty) {
+      setState(
+        () => _profileMessage =
+            'Coche au moins une catégorie à enregistrer dans le profil.',
+      );
+      return;
+    }
+    final ok = await saveProfile(name, _selected.toList());
+    if (!mounted) return;
+    setState(
+      () => _profileMessage = ok
+          ? 'Profil « $name » enregistré avec ${_selected.length} catégorie(s).'
+          : 'Profil invalide : nom ou catégories non reconnus.',
+    );
+    if (ok) {
+      _profileNameController.clear();
+      await _loadProfiles();
+    }
+  }
+
+  /// Coche exactement les catégories du profil, rien de plus. Le nettoyage
+  /// n'est pas lancé : la confirmation habituelle reste obligatoire.
+  Future<void> _applyProfile(CleanProfile profile) async {
+    HapticSettings.tap();
+    final available = _categories.map((c) => c.id).toSet();
+    final usable = profile.ids.where(available.contains).toList();
+    final skipped = profile.ids.length - usable.length;
+    setState(() {
+      _selected
+        ..clear()
+        ..addAll(usable);
+      _profileMessage = usable.isEmpty
+          ? 'Aucune catégorie du profil « ${profile.name} » n’est disponible '
+              'dans cette analyse.'
+          : 'Profil « ${profile.name} » appliqué : ${usable.length} '
+              'catégorie(s) cochée(s), rien de plus. Aucun nettoyage lancé.'
+              '${skipped > 0 ? ' $skipped catégorie(s) indisponible(s) ignorée(s).' : ''}';
+    });
+  }
+
+  /// Suppression d'un profil : confirmation explicite, aucun fichier touché.
+  Future<void> _deleteProfile(CleanProfile profile) async {
+    HapticSettings.light();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('Supprimer le profil'),
+        content: Text(
+          'Supprimer le profil « ${profile.name} » ?\n\n'
+          'Seul le raccourci de sélection est supprimé : aucun fichier '
+          'n’est effacé et aucune catégorie n’est décochée.',
+          style: const TextStyle(fontSize: 13),
+        ),
+        actionsPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        actions: [
+          AccessibleButton(
+            label: 'ANNULER',
+            icon: Icons.close,
+            filled: false,
+            onPressed: () => Navigator.pop(ctx, false),
+          ),
+          const SizedBox(width: 12),
+          AccessibleButton(
+            label: 'SUPPRIMER',
+            icon: Icons.delete_outline,
+            destructive: true,
+            onPressed: () => Navigator.pop(ctx, true),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final ok = await deleteProfile(profile.name);
+    if (!mounted) return;
+    setState(
+      () => _profileMessage = ok
+          ? 'Profil « ${profile.name} » supprimé. Aucun fichier n’a été touché.'
+          : 'Impossible de supprimer ce profil.',
+    );
+    if (ok) await _loadProfiles();
+  }
+
   @override
   Widget build(BuildContext context) {
     final total = _categories.fold<int>(0, (sum, c) => sum + c.bytes);
@@ -419,10 +525,7 @@ class _CleaningScreenState extends State<CleaningScreen> {
         children: [
           Container(
             padding: const EdgeInsets.all(18),
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(colors: [kPrimary, kSky]),
-              borderRadius: BorderRadius.all(Radius.circular(20)),
-            ),
+            decoration: brandDecoration(context),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -548,6 +651,133 @@ class _CleaningScreenState extends State<CleaningScreen> {
                           ),
                         ],
                       ),
+          ),
+          SectionCard(
+            title: 'Profils personnalisés',
+            icon: Icons.bookmark_add,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Enregistre la sélection actuelle sous un nom. Appliquer un '
+                  'profil coche uniquement ses catégories, sans lancer le '
+                  'nettoyage.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.muted(context),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _profileNameController,
+                  decoration: InputDecoration(
+                    hintText: 'Nom du profil',
+                    filled: true,
+                    fillColor: AppColors.surface(context),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                AccessibleButton(
+                  label: 'ENREGISTRER',
+                  icon: Icons.save,
+                  filled: false,
+                  tooltip: 'Enregistrer les catégories actuellement cochées',
+                  onPressed: _saveProfile,
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'Profils enregistrés (${_profiles.length})',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.ink(context),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                if (_profiles.isEmpty)
+                  Text(
+                    'Aucun profil enregistré.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.muted(context),
+                    ),
+                  )
+                else
+                  ..._profiles.map(
+                    (profile) => Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppColors.backgroundDeep(context),
+                        borderRadius: BorderRadius.circular(
+                          AppColors.cornerRadius(context, 12),
+                        ),
+                        border: AppColors.lowInk(context)
+                            ? Border.all(color: AppColors.outline(context))
+                            : null,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            profile.name,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.ink(context),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '${profile.ids.length} catégorie(s) : '
+                            '${profile.ids.join(', ')}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: AppColors.muted(context),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              AccessibleButton(
+                                label: 'APPLIQUER',
+                                icon: Icons.checklist,
+                                filled: false,
+                                tooltip: 'Cocher exactement les catégories du '
+                                    'profil, sans nettoyer',
+                                onPressed: () => _applyProfile(profile),
+                              ),
+                              AccessibleButton(
+                                label: 'SUPPRIMER',
+                                icon: Icons.delete_outline,
+                                destructive: true,
+                                tooltip: 'Supprimer ce profil après confirmation',
+                                onPressed: () => _deleteProfile(profile),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                if (_profileMessage.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    _profileMessage,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.muted(context),
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
           if (_result != null)
             SectionCard(
@@ -818,6 +1048,46 @@ class LogScreen extends StatefulWidget {
 class _LogScreenState extends State<LogScreen> {
   List<CleanLogEntry> _entries = [];
   String _message = '';
+  String _query = '';
+  String? _dateFilter;
+  String? _categoryFilter;
+  final TextEditingController _searchController = TextEditingController();
+
+  List<String> get _dates {
+    final dates = _entries
+        .map((e) => e.time.split(' ').first)
+        .where((s) => s.isNotEmpty)
+        .toSet()
+        .toList()
+      ..sort();
+    return dates;
+  }
+
+  List<String> get _categories {
+    final actions = _entries
+        .map((e) => e.action)
+        .where((s) => s.isNotEmpty)
+        .toSet()
+        .toList()
+      ..sort();
+    return actions;
+  }
+
+  /// Recherche exclusivement sur les entrées réelles renvoyées par
+  /// `StatsService.getCleanLog()`. Le journal natif n'est jamais modifié.
+  List<CleanLogEntry> get _filtered {
+    final q = _query.trim().toLowerCase();
+    return _entries.where((e) {
+      if (_dateFilter != null && !e.time.startsWith(_dateFilter!)) {
+        return false;
+      }
+      if (_categoryFilter != null && e.action != _categoryFilter) return false;
+      if (q.isEmpty) return true;
+      return e.time.toLowerCase().contains(q) ||
+          e.action.toLowerCase().contains(q) ||
+          e.detail.toLowerCase().contains(q);
+    }).toList();
+  }
 
   @override
   void initState() {
@@ -825,10 +1095,36 @@ class _LogScreenState extends State<LogScreen> {
     _load();
   }
 
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
   Future<void> _load() async {
     final list = await StatsService.getCleanLog();
     if (!mounted) return;
-    setState(() => _entries = list);
+    final dates = list.map((e) => e.time.split(' ').first).toSet();
+    final actions = list.map((e) => e.action).toSet();
+    setState(() {
+      _entries = list;
+      if (_dateFilter != null && !dates.contains(_dateFilter)) {
+        _dateFilter = null;
+      }
+      if (_categoryFilter != null && !actions.contains(_categoryFilter)) {
+        _categoryFilter = null;
+      }
+    });
+  }
+
+  void _resetSearch() {
+    HapticSettings.tap();
+    _searchController.clear();
+    setState(() {
+      _query = '';
+      _dateFilter = null;
+      _categoryFilter = null;
+    });
   }
 
   Future<void> _export(String format) async {
@@ -842,11 +1138,125 @@ class _LogScreenState extends State<LogScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final filtered = _filtered;
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          SectionCard(
+            title: 'Rechercher dans le journal',
+            icon: Icons.search,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: _searchController,
+                  onChanged: (v) => setState(() => _query = v),
+                  decoration: InputDecoration(
+                    hintText: 'Horodatage, action ou détail…',
+                    prefixIcon: Icon(
+                      Icons.search,
+                      color: AppColors.primary(context),
+                    ),
+                    filled: true,
+                    fillColor: AppColors.surface(context),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String?>(
+                        initialValue: _dateFilter,
+                        isExpanded: true,
+                        decoration: InputDecoration(
+                          labelText: 'Date',
+                          filled: true,
+                          fillColor: AppColors.surface(context),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                        items: [
+                          const DropdownMenuItem<String?>(
+                            value: null,
+                            child: Text('Toutes'),
+                          ),
+                          ..._dates.map(
+                            (d) => DropdownMenuItem<String?>(
+                              value: d,
+                              child: Text(d),
+                            ),
+                          ),
+                        ],
+                        onChanged: (value) =>
+                            setState(() => _dateFilter = value),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: DropdownButtonFormField<String?>(
+                        initialValue: _categoryFilter,
+                        isExpanded: true,
+                        decoration: InputDecoration(
+                          labelText: 'Catégorie',
+                          filled: true,
+                          fillColor: AppColors.surface(context),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                        items: [
+                          const DropdownMenuItem<String?>(
+                            value: null,
+                            child: Text('Toutes'),
+                          ),
+                          ..._categories.map(
+                            (c) => DropdownMenuItem<String?>(
+                              value: c,
+                              child: Text(c, overflow: TextOverflow.ellipsis),
+                            ),
+                          ),
+                        ],
+                        onChanged: (value) =>
+                            setState(() => _categoryFilter = value),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${filtered.length} résultat(s) sur ${_entries.length} '
+                        'entrée(s)',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: AppColors.ink(context),
+                        ),
+                      ),
+                    ),
+                    AccessibleButton(
+                      label: 'RÉINITIALISER',
+                      icon: Icons.restart_alt,
+                      filled: false,
+                      tooltip: 'Effacer la recherche et les filtres',
+                      onPressed: _resetSearch,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
           SectionCard(
             title: 'Exporter le journal',
             icon: Icons.file_download,
@@ -914,33 +1324,50 @@ class _LogScreenState extends State<LogScreen> {
                       color: AppColors.muted(context),
                     ),
                   )
-                : Column(
-                    children: _entries.map(
-                      (e) => Container(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: AppColors.backgroundDeep(context),
-                          borderRadius: BorderRadius.circular(12),
+                : filtered.isEmpty
+                    ? Text(
+                        'Aucun résultat pour cette recherche. Modifie le texte '
+                        'ou les filtres, ou réinitialise la recherche.',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: AppColors.muted(context),
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${e.time} · ${e.action}',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.primary(context),
+                      )
+                    : Column(
+                        children: filtered.map(
+                          (e) => Container(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: AppColors.backgroundDeep(context),
+                              borderRadius: BorderRadius.circular(
+                                AppColors.cornerRadius(context, 12),
                               ),
+                              border: AppColors.lowInk(context)
+                                  ? Border.all(color: AppColors.outline(context))
+                                  : null,
                             ),
-                            const SizedBox(height: 4),
-                            Text(e.detail, style: const TextStyle(fontSize: 12)),
-                          ],
-                        ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${e.time} · ${e.action}',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.primary(context),
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  e.detail,
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ).toList(),
                       ),
-                    ).toList(),
-                  ),
           ),
         ],
       ),
@@ -948,8 +1375,92 @@ class _LogScreenState extends State<LogScreen> {
   }
 }
 
-class AboutScreen extends StatelessWidget {
+class AboutScreen extends StatefulWidget {
   const AboutScreen({super.key});
+
+  @override
+  State<AboutScreen> createState() => _AboutScreenState();
+}
+
+class _AboutScreenState extends State<AboutScreen> {
+  String _settingsMessage = '';
+
+  Future<void> _exportSettings() async {
+    HapticSettings.tap();
+    final path = await SettingsService.exportSettingsToFile();
+    if (!mounted) return;
+    setState(
+      () => _settingsMessage = path == null
+          ? 'Aucun réglage à exporter.'
+          : 'Réglages exportés : $path',
+    );
+  }
+
+  Future<void> _importSettings() async {
+    HapticSettings.tap();
+    String raw;
+    try {
+      final picked = await SettingsService.pickSettingsJson();
+      if (picked == null) {
+        if (!mounted) return;
+        setState(() => _settingsMessage = 'Import annulé : aucun réglage modifié.');
+        return;
+      }
+      raw = picked;
+    } on FormatException catch (e) {
+      if (!mounted) return;
+      setState(() => _settingsMessage = e.message);
+      return;
+    }
+
+    final plan = SettingsService.parseSettingsJson(raw);
+    if (!plan.ok) {
+      if (!mounted) return;
+      setState(() => _settingsMessage = plan.message);
+      return;
+    }
+
+    if (!mounted) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('Confirmer l’import'),
+        content: Text(
+          '${plan.toApply.length} réglage(s) vont être remplacés : '
+          '${plan.summary}.\n\n'
+          '${plan.ignored.isEmpty ? '' : '${plan.ignored.length} clé(s) inconnue(s) seront ignorées et conservées.\n\n'}'
+          'Les réglages absents du fichier ne seront pas modifiés. '
+          'Le journal et l’historique ne sont pas concernés.',
+          style: const TextStyle(fontSize: 13),
+        ),
+        actionsPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        actions: [
+          AccessibleButton(
+            label: 'ANNULER',
+            icon: Icons.close,
+            filled: false,
+            onPressed: () => Navigator.pop(ctx, false),
+          ),
+          const SizedBox(width: 12),
+          AccessibleButton(
+            label: 'IMPORTER',
+            icon: Icons.file_upload,
+            onPressed: () => Navigator.pop(ctx, true),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) {
+      if (!mounted) return;
+      setState(() => _settingsMessage = 'Import annulé : aucun réglage modifié.');
+      return;
+    }
+
+    final message = await SettingsService.applySettings(plan);
+    if (!mounted) return;
+    setState(() => _settingsMessage = message);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -958,10 +1469,7 @@ class AboutScreen extends StatelessWidget {
       children: [
         Container(
           padding: const EdgeInsets.all(20),
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(colors: [kPrimary, kSky]),
-            borderRadius: BorderRadius.all(Radius.circular(22)),
-          ),
+          decoration: brandDecoration(context),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1059,6 +1567,68 @@ class AboutScreen extends StatelessWidget {
               subtitle: 'Vibration légère lors des actions (désactivable)',
               icon: Icons.vibration,
             ),
+          ),
+        ),
+        ValueListenableBuilder<bool>(
+          valueListenable: LowInkSettings.enabled,
+          builder: (context, lowInk, _) => SectionCard(
+            title: 'Mode faible encre',
+            icon: Icons.brush,
+            child: AccessibleSwitchTile(
+              value: lowInk,
+              onChanged: (v) => LowInkSettings.setEnabled(v),
+              title: 'Affichage sobre',
+              subtitle: 'Moins d’ombres, de dégradés et de transparences. '
+                  'Compatibles avec les 3 thèmes ; le nettoyage et la '
+                  'surveillance restent actifs.',
+              icon: Icons.brush,
+            ),
+          ),
+        ),
+        SectionCard(
+          title: 'Réglages · import / export',
+          icon: Icons.tune,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Exporte les préférences dans Téléchargements/The Golden Clean '
+                '(reglages_<horodatage>.json). Le journal, l’historique, les '
+                'caches et les secrets ne sont jamais exportés.',
+                style: TextStyle(fontSize: 12, color: AppColors.muted(context)),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  AccessibleButton(
+                    label: 'EXPORTER',
+                    icon: Icons.file_upload,
+                    filled: false,
+                    tooltip: 'Écrire les réglages dans un fichier JSON',
+                    onPressed: _exportSettings,
+                  ),
+                  AccessibleButton(
+                    label: 'IMPORTER',
+                    icon: Icons.file_download,
+                    filled: false,
+                    tooltip: 'Choisir un fichier JSON puis confirmer avant écrasement',
+                    onPressed: _importSettings,
+                  ),
+                ],
+              ),
+              if (_settingsMessage.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _settingsMessage,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.muted(context),
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
         FutureBuilder<List<String>>(

@@ -16,6 +16,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await HapticSettings.load();
   await ThemeSettings.load();
+  await LowInkSettings.load();
   await cleanHistory.load();
   runApp(const TheGoldenCleanApp());
 }
@@ -29,17 +30,25 @@ class TheGoldenCleanApp extends StatelessWidget {
     // la navigation : le splash et les dialogues restent inchangés.
     return ValueListenableBuilder<int>(
       valueListenable: ThemeSettings.mode,
-      builder: (context, mode, _) => MaterialApp(
-        debugShowCheckedModeBanner: false,
-        title: AppConfig.appName,
-        theme: buildLightTheme(),
-        darkTheme: mode == ThemeSettings.modeNightBlue
-            ? buildNightTheme()
-            : buildDarkTheme(),
-        themeMode: mode == ThemeSettings.modeLight
-            ? ThemeMode.light
-            : ThemeMode.dark,
-        home: const GoldenSplashScreen(child: MainShell()),
+      builder: (context, mode, _) => ValueListenableBuilder<bool>(
+        valueListenable: LowInkSettings.enabled,
+        builder: (context, lowInk, _) {
+          // Le mode faible encre ne modifie que la couche visuelle : le
+          // nettoyage, la surveillance et le splash natif restent inchangés.
+          final baseDark = mode == ThemeSettings.modeNightBlue
+              ? buildNightTheme()
+              : buildDarkTheme();
+          return MaterialApp(
+            debugShowCheckedModeBanner: false,
+            title: AppConfig.appName,
+            theme: applyLowInk(buildLightTheme(), lowInk),
+            darkTheme: applyLowInk(baseDark, lowInk),
+            themeMode: mode == ThemeSettings.modeLight
+                ? ThemeMode.light
+                : ThemeMode.dark,
+            home: const GoldenSplashScreen(child: MainShell()),
+          );
+        },
       ),
     );
   }

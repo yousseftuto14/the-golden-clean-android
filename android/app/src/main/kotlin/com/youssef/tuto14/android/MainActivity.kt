@@ -11,6 +11,8 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         flutterEngine.plugins.add(DeviceStatsPlugin())
+        // Sélecteur JSON pour l'import des réglages, sur un canal distinct.
+        flutterEngine.plugins.add(SettingsPickerPlugin())
         requestNotificationPermission()
     }
 

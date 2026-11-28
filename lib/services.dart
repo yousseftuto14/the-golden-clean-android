@@ -5,9 +5,13 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'clean_profiles.dart';
 import 'config.dart';
 import 'models.dart';
+import 'theme.dart';
+import 'ui_kit.dart';
 
 /// Pont natif vers le plugin Android (RAM, CPU, réseau, stockage, batterie…).
 class StatsService {
@@ -446,5 +450,232 @@ class UpdateService {
     if (await file.exists()) await file.delete();
     await part.rename(file.path);
     return file.path;
+  }
+}
+
+/// Résultat d'une validation d'import, avant toute écriture. [toApply] ne
+/// contient que des clés connues et validées ; [ignored] liste les clés
+/// inconnues, laissées intactes.
+class SettingsImportPlan {
+  final bool ok;
+  final String message;
+  final Map<String, Object> toApply;
+  final List<String> ignored;
+
+  const SettingsImportPlan._({
+    required this.ok,
+    required this.message,
+    required this.toApply,
+    required this.ignored,
+  });
+
+  factory SettingsImportPlan.invalid(String message) => SettingsImportPlan._(
+        ok: false,
+        message: message,
+        toApply: const <String, Object>{},
+        ignored: const <String>[],
+      );
+
+  String get summary => toApply.keys.map(SettingsService.labelFor).join(', ');
+}
+
+/// Import/export des préférences locales. Le journal, l'historique de
+/// nettoyage, les caches et les secrets sont volontairement exclus.
+class SettingsService {
+  SettingsService._();
+
+  /// Canal séparé du canal natif des stats : le plugin existant n'est pas
+  /// modifié et ne peut pas être écrasé par un second gestionnaire.
+  static const MethodChannel _settingsChannel =
+      MethodChannel('com.youssef.tuto14/settings');
+
+  static const String prefThemeMode = 'theme_mode';
+  static const String prefLegacyDark = 'dark_mode_enabled';
+  static const String prefHaptic = 'haptic_enabled';
+  static const String prefLowInk = LowInkSettings.prefKey;
+  static const String prefProfiles = kCleanProfilesKey;
+
+  /// Seules ces clés sont exportées : uniquement des réglages d'interface.
+  static const List<String> exportableKeys = <String>[
+    prefThemeMode,
+    prefLegacyDark,
+    prefHaptic,
+    prefLowInk,
+    prefProfiles,
+  ];
+
+  static const Map<String, String> _labels = <String, String>{
+    prefThemeMode: 'Thème',
+    prefLegacyDark: 'Ancien réglage sombre',
+    prefHaptic: 'Retour haptique',
+    prefLowInk: 'Mode faible encre',
+    prefProfiles: 'Profils de nettoyage',
+  };
+
+  static String labelFor(String key) => _labels[key] ?? key;
+
+  /// Écrit `Téléchargements/The Golden Clean/reglages_<timestamp>.json`.
+  /// Renvoie null s'il n'y a aucun réglage à exporter ou en cas d'erreur.
+  static Future<String?> exportSettingsToFile() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final Map<String, dynamic> payload = <String, dynamic>{};
+      for (final key in exportableKeys) {
+        if (!prefs.containsKey(key)) continue;
+        final value = prefs.get(key);
+        if (value is String || value is bool || value is int || value is double) {
+          payload[key] = value;
+        }
+      }
+      if (payload.isEmpty) return null;
+
+      final base = await StatsService.getDownloadsDirectory();
+      final dir = Directory('$base${Platform.pathSeparator}The Golden Clean');
+      if (!await dir.exists()) await dir.create(recursive: true);
+      final stamp = DateTime.now().toIso8601String().replaceAll(':', '-');
+      final file = File(
+        '${dir.path}${Platform.pathSeparator}reglages_$stamp.json',
+      );
+      await file.writeAsString(
+        const JsonEncoder.withIndent('  ').convert(payload),
+      );
+      return file.path;
+    } catch (e) {
+      debugPrint('exportSettingsToFile: $e');
+      return null;
+    }
+  }
+
+  /// Ouvre le sélecteur Android (ACTION_OPEN_DOCUMENT) via MainActivity.
+  /// Renvoie le contenu JSON choisi, ou null si l'utilisateur annule.
+  static Future<String?> pickSettingsJson() async {
+    if (defaultTargetPlatform != TargetPlatform.android) return null;
+    try {
+      return await _settingsChannel.invokeMethod<String>('pickSettingsJson');
+    } on PlatformException catch (e) {
+      throw FormatException(
+        e.message ?? 'Impossible de lire le fichier choisi.',
+      );
+    } catch (e) {
+      debugPrint('pickSettingsJson: $e');
+      return null;
+    }
+  }
+
+  /// Validation stricte, sans écriture. Les valeurs inconnues sont ignorées
+  /// (et donc pas écrasées), les valeurs connues doivent avoir le bon type.
+  static SettingsImportPlan parseSettingsJson(String raw) {
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) {
+        return SettingsImportPlan.invalid(
+          'Format invalide : la racine du fichier doit être un objet JSON.',
+        );
+      }
+      final map = decoded.map(
+        (k, v) => MapEntry<String, dynamic>(k.toString(), v),
+      );
+      final toApply = <String, Object>{};
+      final ignored = <String>[];
+      final invalid = <String>[];
+
+      for (final entry in map.entries) {
+        final key = entry.key;
+        final value = entry.value;
+        if (!exportableKeys.contains(key)) {
+          ignored.add(key);
+          continue;
+        }
+        switch (key) {
+          case prefThemeMode:
+            if (value is int &&
+                (value == ThemeSettings.modeLight ||
+                    value == ThemeSettings.modeDarkGold ||
+                    value == ThemeSettings.modeNightBlue)) {
+              toApply[key] = value;
+            } else {
+              invalid.add(key);
+            }
+            break;
+          case prefLegacyDark:
+          case prefHaptic:
+          case prefLowInk:
+            if (value is bool) {
+              toApply[key] = value;
+            } else {
+              invalid.add(key);
+            }
+            break;
+          case prefProfiles:
+            if (value is String && CleanProfiles.parseProfiles(value) != null) {
+              toApply[key] = value;
+            } else {
+              invalid.add(key);
+            }
+            break;
+        }
+      }
+
+      if (invalid.isNotEmpty) {
+        final names = invalid.map(labelFor).join(', ');
+        return SettingsImportPlan.invalid(
+          'Valeur invalide pour : $names. Aucun réglage n’a été modifié.',
+        );
+      }
+      if (toApply.isEmpty) {
+        return SettingsImportPlan.invalid(
+          'Aucun réglage reconnu dans ce fichier. Aucun réglage n’a été modifié.',
+        );
+      }
+      return SettingsImportPlan._(
+        ok: true,
+        message: '${toApply.length} réglage(s) prêt(s) à être restauré(s).',
+        toApply: Map<String, Object>.unmodifiable(toApply),
+        ignored: List<String>.unmodifiable(ignored),
+      );
+    } catch (e) {
+      debugPrint('parseSettingsJson: $e');
+      return SettingsImportPlan.invalid('Fichier JSON illisible : $e');
+    }
+  }
+
+  /// Écrit effectivement un plan validé, puis rafraîchit les notifiers pour
+  /// que l'interface reflète immédiatement l'import. Les clés absentes du
+  /// fichier (connues ou non) restent intactes.
+  static Future<String> applySettings(SettingsImportPlan plan) async {
+    if (!plan.ok) return plan.message;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      for (final entry in plan.toApply.entries) {
+        final value = entry.value;
+        if (value is bool) {
+          await prefs.setBool(entry.key, value);
+        } else if (value is int) {
+          await prefs.setInt(entry.key, value);
+        } else if (value is String) {
+          await prefs.setString(entry.key, value);
+        }
+      }
+
+      final theme = plan.toApply[prefThemeMode];
+      if (theme is int) ThemeSettings.mode.value = theme;
+      final haptic = plan.toApply[prefHaptic];
+      if (haptic is bool) HapticSettings.enabled.value = haptic;
+      final lowInk = plan.toApply[prefLowInk];
+      if (lowInk is bool) LowInkSettings.enabled.value = lowInk;
+      if (plan.toApply.containsKey(prefProfiles)) {
+        cleanProfilesRevision.value++;
+      }
+
+      final ignored = plan.ignored.isEmpty
+          ? ''
+          : ' ${plan.ignored.length} clé(s) inconnue(s) ignorée(s) ; '
+              'les réglages existants n’ont pas été effacés.';
+      return '${plan.toApply.length} réglage(s) restauré(s) : '
+          '${plan.summary}.$ignored Les autres préférences ont été conservées.';
+    } catch (e) {
+      debugPrint('applySettings: $e');
+      return 'Import impossible : $e';
+    }
   }
 }

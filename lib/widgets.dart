@@ -58,6 +58,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
     required this.destructive,
     required this.onPrimary,
     required this.outline,
+    this.lowInk = false,
   });
 
   final Color primary;
@@ -73,6 +74,9 @@ class AppPalette extends ThemeExtension<AppPalette> {
   final Color destructive;
   final Color onPrimary;
   final Color outline;
+
+  /// Mode faible encre, porté par le thème (voir `applyLowInk`).
+  final bool lowInk;
 
   static AppPalette of(BuildContext context) =>
       Theme.of(context).extension<AppPalette>() ?? lightPalette;
@@ -92,6 +96,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
     Color? destructive,
     Color? onPrimary,
     Color? outline,
+    bool? lowInk,
   }) {
     return AppPalette(
       primary: primary ?? this.primary,
@@ -107,6 +112,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
       destructive: destructive ?? this.destructive,
       onPrimary: onPrimary ?? this.onPrimary,
       outline: outline ?? this.outline,
+      lowInk: lowInk ?? this.lowInk,
     );
   }
 
@@ -133,6 +139,7 @@ const AppPalette lightPalette = AppPalette(
   destructive: Color(0xFFD81B60),
   onPrimary: Colors.white,
   outline: Color(0xFFE8DDBF),
+  lowInk: false,
 );
 
 const AppPalette darkPalette = AppPalette(
@@ -149,6 +156,7 @@ const AppPalette darkPalette = AppPalette(
   destructive: kDarkDestructive,
   onPrimary: kDarkBackground,
   outline: kDarkOutline,
+  lowInk: false,
 );
 
 const AppPalette nightPalette = AppPalette(
@@ -165,6 +173,7 @@ const AppPalette nightPalette = AppPalette(
   destructive: Color(0xFFFF9A8A),
   onPrimary: kNightBackground,
   outline: kNightOutline,
+  lowInk: false,
 );
 
 /// Couleurs sémantiques résolues depuis le [Theme] courant.
@@ -208,6 +217,37 @@ class AppColors {
   /// Couleur de premier plan sur un bouton plein (or).
   static Color onPrimary(BuildContext context) =>
       AppPalette.of(context).onPrimary;
+
+  /// Vrai quand le mode faible encre est actif (porté par le thème courant).
+  static bool lowInk(BuildContext context) => AppPalette.of(context).lowInk;
+
+  /// Rayon réduit en mode faible encre : bordures plus franches et moins de
+  /// surfaces arrondies, sans changer la structure des écrans.
+  static double cornerRadius(BuildContext context, double normal) =>
+      lowInk(context) ? (normal / 2).clamp(6.0, 12.0) : normal;
+}
+
+/// En-tête de marque : dégradé en mode normal, fond uni + bordure plate en
+/// mode faible encre. La couleur unie reste [kPrimary] pour préserver le
+/// contraste du texte blanc dans les trois thèmes.
+BoxDecoration brandDecoration(BuildContext context) {
+  if (AppColors.lowInk(context)) {
+    return BoxDecoration(
+      color: kPrimary,
+      borderRadius: BorderRadius.all(
+        Radius.circular(AppColors.cornerRadius(context, 22)),
+      ),
+      border: Border.all(color: AppColors.outline(context)),
+    );
+  }
+  return BoxDecoration(
+    gradient: const LinearGradient(
+      colors: [kPrimary, kSky],
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+    ),
+    borderRadius: const BorderRadius.all(Radius.circular(22)),
+  );
 }
 
 class SectionCard extends StatelessWidget {
@@ -226,19 +266,27 @@ class SectionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final lowInk = AppColors.lowInk(context);
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
       decoration: BoxDecoration(
         color: AppColors.surface(context),
-        border: Border.all(color: AppColors.outline(context)),
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.primary(context).withAlpha(18),
-            blurRadius: 18,
-            offset: const Offset(0, 6),
-          ),
-        ],
+        border: Border.all(
+          color: AppColors.outline(context),
+          width: lowInk ? 1.5 : 1.0,
+        ),
+        borderRadius: BorderRadius.circular(
+          AppColors.cornerRadius(context, 20),
+        ),
+        boxShadow: lowInk
+            ? const <BoxShadow>[]
+            : <BoxShadow>[
+                BoxShadow(
+                  color: AppColors.primary(context).withAlpha(18),
+                  blurRadius: 18,
+                  offset: const Offset(0, 6),
+                ),
+              ],
       ),
       child: Padding(
         padding: padding ?? const EdgeInsets.all(18),
@@ -295,11 +343,15 @@ class StatTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final lowInk = AppColors.lowInk(context);
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: color.withAlpha(22),
-        borderRadius: BorderRadius.circular(16),
+        color: lowInk ? AppColors.backgroundDeep(context) : color.withAlpha(22),
+        border: lowInk ? Border.all(color: AppColors.outline(context)) : null,
+        borderRadius: BorderRadius.circular(
+          AppColors.cornerRadius(context, 16),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -404,7 +456,11 @@ class Sparkline extends StatelessWidget {
     return SizedBox(
       height: height,
       child: CustomPaint(
-        painter: _SparkPainter(values: values, color: color),
+        painter: _SparkPainter(
+          values: values,
+          color: color,
+          lowInk: AppColors.lowInk(context),
+        ),
         child: const SizedBox.expand(),
       ),
     );
@@ -438,7 +494,11 @@ class FreedBars extends StatelessWidget {
         child: SizedBox(
           height: height,
           child: CustomPaint(
-            painter: _FreedBarsPainter(values: values, color: color),
+            painter: _FreedBarsPainter(
+              values: values,
+              color: color,
+              lowInk: AppColors.lowInk(context),
+            ),
             child: const SizedBox.expand(),
           ),
         ),
@@ -481,6 +541,7 @@ class DailyFreedBars extends StatelessWidget {
                 painter: _FreedBarsPainter(
                   values: days.map((d) => d.freedBytes.toDouble()).toList(),
                   color: color,
+                  lowInk: AppColors.lowInk(context),
                 ),
                 child: const SizedBox.expand(),
               ),
@@ -509,8 +570,13 @@ class DailyFreedBars extends StatelessWidget {
 class _FreedBarsPainter extends CustomPainter {
   final List<double> values;
   final Color color;
+  final bool lowInk;
 
-  const _FreedBarsPainter({required this.values, required this.color});
+  const _FreedBarsPainter({
+    required this.values,
+    required this.color,
+    this.lowInk = false,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -526,7 +592,7 @@ class _FreedBarsPainter extends CustomPainter {
       Offset(0, baseline - 0.5),
       Offset(size.width, baseline - 0.5),
       Paint()
-        ..color = color.withAlpha(60)
+        ..color = color.withAlpha(lowInk ? 255 : 60)
         ..strokeWidth = 1,
     );
     for (var i = 0; i < values.length; i++) {
@@ -535,23 +601,33 @@ class _FreedBarsPainter extends CustomPainter {
       canvas.drawRRect(
         RRect.fromRectAndRadius(
           Rect.fromLTWH(x, baseline - barHeight, barWidth, barHeight),
-          const Radius.circular(4),
+          Radius.circular(lowInk ? 1 : 4),
         ),
-        Paint()..color = color.withAlpha(i == values.length - 1 ? 255 : 170),
+        Paint()
+          ..color = color.withAlpha(
+            lowInk ? 255 : (i == values.length - 1 ? 255 : 170),
+          ),
       );
     }
   }
 
   @override
   bool shouldRepaint(covariant _FreedBarsPainter oldDelegate) =>
-      oldDelegate.values != values || oldDelegate.color != color;
+      oldDelegate.values != values ||
+      oldDelegate.color != color ||
+      oldDelegate.lowInk != lowInk;
 }
 
 class _SparkPainter extends CustomPainter {
   final List<double> values;
   final Color color;
+  final bool lowInk;
 
-  const _SparkPainter({required this.values, required this.color});
+  const _SparkPainter({
+    required this.values,
+    required this.color,
+    this.lowInk = false,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -562,19 +638,21 @@ class _SparkPainter extends CustomPainter {
       for (var i = 0; i < values.length; i++)
         Offset(i * step, size.height - (values[i] / maxValue) * size.height * 0.9),
     ];
-    final fill = Path()
-      ..moveTo(0, size.height)
-      ..lineTo(points.first.dx, points.first.dy);
-    for (final p in points.skip(1)) {
-      fill.lineTo(p.dx, p.dy);
+    if (!lowInk) {
+      final fill = Path()
+        ..moveTo(0, size.height)
+        ..lineTo(points.first.dx, points.first.dy);
+      for (final p in points.skip(1)) {
+        fill.lineTo(p.dx, p.dy);
+      }
+      fill
+        ..lineTo(size.width, size.height)
+        ..close();
+      canvas.drawPath(
+        fill,
+        Paint()..color = color.withAlpha(40),
+      );
     }
-    fill
-      ..lineTo(size.width, size.height)
-      ..close();
-    canvas.drawPath(
-      fill,
-      Paint()..color = color.withAlpha(40),
-    );
     final line = Path()..moveTo(points.first.dx, points.first.dy);
     for (final p in points.skip(1)) {
       line.lineTo(p.dx, p.dy);
@@ -591,5 +669,7 @@ class _SparkPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _SparkPainter oldDelegate) =>
-      oldDelegate.values != values || oldDelegate.color != color;
+      oldDelegate.values != values ||
+      oldDelegate.color != color ||
+      oldDelegate.lowInk != lowInk;
 }
