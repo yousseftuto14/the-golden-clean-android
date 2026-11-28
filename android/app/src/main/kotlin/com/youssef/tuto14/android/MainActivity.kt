@@ -23,6 +23,8 @@ class MainActivity : FlutterActivity() {
         flutterEngine.plugins.add(FolderComparePlugin())
         // Arborescence SAF lazy et quarantaine par déplacement (canal dédié).
         flutterEngine.plugins.add(TreeBrowserPlugin())
+        // Commande vocale ponctuelle (RecognizerIntent), sans permission micro.
+        flutterEngine.plugins.add(VoiceCommandPlugin())
         requestNotificationPermission()
     }
 

@@ -21,21 +21,20 @@ HibernationApp _app(
   bool protected = false,
   bool stopped = false,
   bool candidate = true,
-}) =>
-    HibernationApp(
-      packageName: pkg,
-      label: pkg,
-      memoryMb: 0,
-      state: 'inconnu',
-      pid: 0,
-      source: 'usage_stats',
-      lastUsed: 0,
-      isSystemApp: false,
-      isRunningCandidate: candidate,
-      isProtected: protected,
-      stopped: stopped,
-      category: 'utilisateur',
-    );
+}) => HibernationApp(
+  packageName: pkg,
+  label: pkg,
+  memoryMb: 0,
+  state: 'inconnu',
+  pid: 0,
+  source: 'usage_stats',
+  lastUsed: 0,
+  isSystemApp: false,
+  isRunningCandidate: candidate,
+  isProtected: protected,
+  stopped: stopped,
+  category: 'utilisateur',
+);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -69,17 +68,10 @@ void main() {
     });
 
     test('tri par mémoire réelle et limite explicite', () {
-      final result = searchProcesses(
-        <ProcessInfo>[recent, own],
-        '',
-        limit: 2,
-      );
+      final result = searchProcesses(<ProcessInfo>[recent, own], '', limit: 2);
       expect(result.first.packageName, 'com.usf.to');
       expect(result.length, 2);
-      expect(
-        searchProcesses(<ProcessInfo>[own], 'golden', limit: 0),
-        isEmpty,
-      );
+      expect(searchProcesses(<ProcessInfo>[own], 'golden', limit: 0), isEmpty);
       expect(distinctProcessCount(<ProcessInfo>[own, own]), 1);
     });
   });
@@ -128,8 +120,9 @@ void main() {
       expect(tester.getSize(gauge).width, lessThan(96));
     });
 
-    testWidgets('la carte performance garde sa position après une seconde',
-        (tester) async {
+    testWidgets('la carte performance garde sa position après une seconde', (
+      tester,
+    ) async {
       SharedPreferences.setMockInitialValues(<String, Object>{
         kDashboardOrderKey: <String>[
           'storage',
@@ -153,33 +146,39 @@ void main() {
   group('OTG : messages honnêtes', () {
     test('aucun hôte USB, aucun OTG et stockage de masse', () {
       expect(
-        usbOtgMessage(const UsbOtgStatus(
-          supported: false,
-          connected: false,
-          massStorage: false,
-          count: 0,
-          message: '',
-        )),
+        usbOtgMessage(
+          const UsbOtgStatus(
+            supported: false,
+            connected: false,
+            massStorage: false,
+            count: 0,
+            message: '',
+          ),
+        ),
         contains('n’expose pas l’hôte USB'),
       );
       expect(
-        usbOtgMessage(const UsbOtgStatus(
-          supported: true,
-          connected: false,
-          massStorage: false,
-          count: 0,
-          message: '',
-        )),
+        usbOtgMessage(
+          const UsbOtgStatus(
+            supported: true,
+            connected: false,
+            massStorage: false,
+            count: 0,
+            message: '',
+          ),
+        ),
         contains('Aucun OTG connecté'),
       );
       expect(
-        usbOtgMessage(const UsbOtgStatus(
-          supported: true,
-          connected: true,
-          massStorage: true,
-          count: 1,
-          message: '',
-        )),
+        usbOtgMessage(
+          const UsbOtgStatus(
+            supported: true,
+            connected: true,
+            massStorage: true,
+            count: 1,
+            message: '',
+          ),
+        ),
         contains('OTG détecté'),
       );
     });
@@ -310,7 +309,7 @@ void main() {
     });
 
     test('version courante cohérente avec la configuration', () {
-      expect(AppConfig.version, '3.16.0');
+      expect(AppConfig.version, '3.17.0');
     });
   });
 }

@@ -96,6 +96,10 @@
     </application>
 
     <queries>
+        <!-- Reconnaissance vocale ponctuelle : aucun audio n'est envoyé par l'app. -->
+        <intent>
+            <action android:name="android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT" />
             <data android:mimeType="text/plain" />

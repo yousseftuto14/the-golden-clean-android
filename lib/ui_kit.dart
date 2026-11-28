@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'compact_mode.dart';
 import 'settings_history.dart';
 import 'widgets.dart';
 
@@ -53,6 +54,7 @@ class AccessibleIconButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final Color? color;
   final bool destructive;
+  final String? tooltip;
 
   const AccessibleIconButton({
     super.key,
@@ -61,6 +63,7 @@ class AccessibleIconButton extends StatelessWidget {
     this.onPressed,
     this.color,
     this.destructive = false,
+    this.tooltip,
   });
 
   @override
@@ -68,12 +71,13 @@ class AccessibleIconButton extends StatelessWidget {
     final resolved = destructive
         ? AppColors.destructive(context)
         : (color ?? AppColors.primary(context));
+    final semanticLabel = tooltip ?? label;
     return Semantics(
       button: true,
       enabled: onPressed != null,
-      label: label,
+      label: semanticLabel,
       child: IconButton(
-        tooltip: label,
+        tooltip: semanticLabel,
         constraints: const BoxConstraints(
           minWidth: kMinTouchTarget,
           minHeight: kMinTouchTarget,
@@ -125,19 +129,25 @@ class AccessibleButton extends StatelessWidget {
 
     final lowInk = AppColors.lowInk(context);
     final highContrast = AppColors.highContrast(context);
+    final metrics = compactMetrics(CompactModeScope.of(context));
     final radius = Radius.circular(AppColors.cornerRadius(context, 12));
     final style = filled || destructive
         ? ElevatedButton.styleFrom(
             backgroundColor: background,
-            disabledBackgroundColor:
-                lowInk ? background : background.withAlpha(80),
+            disabledBackgroundColor: lowInk
+                ? background
+                : background.withAlpha(80),
             disabledForegroundColor: foreground,
             foregroundColor: foreground,
             elevation: lowInk ? 0 : null,
             shadowColor: lowInk ? Colors.transparent : null,
             minimumSize: const Size(72, kMinTouchTarget),
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.all(radius)),
+            padding: EdgeInsets.symmetric(
+              horizontal: metrics.buttonHorizontalPadding,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.all(radius),
+            ),
           )
         : OutlinedButton.styleFrom(
             foregroundColor: foreground,
@@ -148,8 +158,12 @@ class AccessibleButton extends StatelessWidget {
               width: highContrast ? 2.5 : 1,
             ),
             minimumSize: const Size(72, kMinTouchTarget),
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.all(radius)),
+            padding: EdgeInsets.symmetric(
+              horizontal: metrics.buttonHorizontalPadding,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.all(radius),
+            ),
           );
 
     final Widget button = busy
@@ -168,27 +182,27 @@ class AccessibleButton extends StatelessWidget {
             ),
           )
         : filled || destructive
-            ? ElevatedButton.icon(
-                onPressed: onPressed,
-                style: style,
-                icon: Icon(icon, size: 20),
-                label: Text(label),
-              )
-            : OutlinedButton.icon(
-                onPressed: onPressed,
-                style: style,
-                icon: Icon(icon, size: 20),
-                label: Text(label),
-              );
+        ? ElevatedButton.icon(
+            onPressed: onPressed,
+            style: style,
+            icon: Icon(icon, size: metrics.iconSize),
+            label: Text(label),
+          )
+        : OutlinedButton.icon(
+            onPressed: onPressed,
+            style: style,
+            icon: Icon(icon, size: metrics.iconSize),
+            label: Text(label),
+          );
 
     return Semantics(
       button: true,
       enabled: enabled,
       label: semanticLabel,
-      child: Tooltip(message: semanticLabel, child: SizedBox(
-        height: kMinTouchTarget,
-        child: button,
-      )),
+      child: Tooltip(
+        message: semanticLabel,
+        child: SizedBox(height: kMinTouchTarget, child: button),
+      ),
     );
   }
 }

@@ -9,7 +9,9 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'clean_profiles.dart';
+import 'compact_mode.dart';
 import 'config.dart';
+import 'custom_labels.dart';
 import 'download_records.dart';
 import 'i18n.dart';
 import 'models.dart';
@@ -40,13 +42,13 @@ class ToolScanResult {
   });
 
   factory ToolScanResult.failure(String message) => ToolScanResult(
-        items: const <Map<String, dynamic>>[],
-        scanned: 0,
-        skipped: 0,
-        truncated: false,
-        hasAccess: false,
-        error: message,
-      );
+    items: const <Map<String, dynamic>>[],
+    scanned: 0,
+    skipped: 0,
+    truncated: false,
+    hasAccess: false,
+    error: message,
+  );
 
   bool get ok => error == null;
 }
@@ -69,25 +71,24 @@ class ToolActionResult {
   });
 
   factory ToolActionResult.failure(String message) => ToolActionResult(
-        ok: false,
-        count: 0,
-        skipped: 0,
-        freedBytes: 0,
-        error: message,
-      );
+    ok: false,
+    count: 0,
+    skipped: 0,
+    freedBytes: 0,
+    error: message,
+  );
 
   factory ToolActionResult.success({
     int count = 0,
     int skipped = 0,
     int freedBytes = 0,
-  }) =>
-      ToolActionResult(
-        ok: true,
-        count: count,
-        skipped: skipped,
-        freedBytes: freedBytes,
-        error: null,
-      );
+  }) => ToolActionResult(
+    ok: true,
+    count: count,
+    skipped: skipped,
+    freedBytes: freedBytes,
+    error: null,
+  );
 }
 
 /// Événement de progression réelle émis par le plugin pendant une analyse.
@@ -119,7 +120,8 @@ class StatsService {
   /// explicite, jamais une liste inventée.
   static Future<List<ProcessInfo>> getProcesses() async {
     try {
-      final list = await _channel.invokeListMethod<dynamic>('getProcesses') ?? [];
+      final list =
+          await _channel.invokeListMethod<dynamic>('getProcesses') ?? [];
       return list
           .whereType<Map<dynamic, dynamic>>()
           .map(ProcessInfo.fromMap)
@@ -172,7 +174,8 @@ class StatsService {
 
   static Future<List<CleanCategory>> scanCleanables() async {
     try {
-      final list = await _channel.invokeListMethod<dynamic>('scanCleanables') ?? [];
+      final list =
+          await _channel.invokeListMethod<dynamic>('scanCleanables') ?? [];
       return list
           .whereType<Map<dynamic, dynamic>>()
           .map(CleanCategory.fromMap)
@@ -198,7 +201,8 @@ class StatsService {
 
   static Future<List<CleanLogEntry>> getCleanLog() async {
     try {
-      final list = await _channel.invokeListMethod<dynamic>('getCleanLog') ?? [];
+      final list =
+          await _channel.invokeListMethod<dynamic>('getCleanLog') ?? [];
       return list
           .whereType<Map<dynamic, dynamic>>()
           .map(CleanLogEntry.fromMap)
@@ -256,7 +260,9 @@ class StatsService {
   static Future<bool> installApk(String path) async {
     if (defaultTargetPlatform != TargetPlatform.android) return false;
     try {
-      final ok = await _channel.invokeMethod<bool>('installApk', {'path': path});
+      final ok = await _channel.invokeMethod<bool>('installApk', {
+        'path': path,
+      });
       return ok ?? false;
     } catch (e) {
       debugPrint('installApk: $e');
@@ -277,8 +283,9 @@ class StatsService {
   }
 
   /// Progression réelle des analyses (nombre de fichiers examinés).
-  static const EventChannel _progressChannel =
-      EventChannel('com.youssef.tuto14/tools-progress');
+  static const EventChannel _progressChannel = EventChannel(
+    'com.youssef.tuto14/tools-progress',
+  );
 
   static Stream<ToolProgress> get toolProgress =>
       _progressChannel.receiveBroadcastStream().map((raw) {
@@ -305,7 +312,9 @@ class StatsService {
   /// produisent un résultat lisible : aucune exception ne remonte à l'UI.
   static ToolScanResult parseScanResult(dynamic raw) {
     if (raw is! Map) {
-      return ToolScanResult.failure('Réponse native invalide pendant l’analyse.');
+      return ToolScanResult.failure(
+        'Réponse native invalide pendant l’analyse.',
+      );
     }
     final map = stringMap(raw);
     final rawItems = map['items'];
@@ -359,7 +368,9 @@ class StatsService {
       );
     } catch (e) {
       debugPrint('scanFuzzyDuplicates: $e');
-      return ToolScanResult.failure('Analyse des doublons flous impossible : $e');
+      return ToolScanResult.failure(
+        'Analyse des doublons flous impossible : $e',
+      );
     }
   }
 
@@ -411,16 +422,18 @@ class StatsService {
       );
     } catch (e) {
       debugPrint('scanLargeFiles: $e');
-      return ToolScanResult.failure('Analyse des gros fichiers impossible : $e');
+      return ToolScanResult.failure(
+        'Analyse des gros fichiers impossible : $e',
+      );
     }
   }
 
   static Future<ToolActionResult> deletePaths(List<String> paths) async {
     try {
       final map = stringMap(
-        await _channel.invokeMapMethod<dynamic, dynamic>(
-          'deletePaths', {'paths': paths},
-        ),
+        await _channel.invokeMapMethod<dynamic, dynamic>('deletePaths', {
+          'paths': paths,
+        }),
       );
       final error = _errorText(map['error']);
       if (error != null) return ToolActionResult.failure(error);
@@ -439,7 +452,8 @@ class StatsService {
 
   static Future<List<String>> getWhitelist() async {
     try {
-      final list = await _channel.invokeListMethod<dynamic>('getWhitelist') ?? [];
+      final list =
+          await _channel.invokeListMethod<dynamic>('getWhitelist') ?? [];
       return list.map((e) => e.toString()).toList();
     } on PlatformException catch (e) {
       throw FormatException(e.message ?? 'Lecture de la whitelist impossible.');
@@ -448,21 +462,23 @@ class StatsService {
 
   static Future<bool> setWhitelist(List<String> paths) async {
     try {
-      return await _channel.invokeMethod<bool>(
-            'setWhitelist', {'paths': paths},
-          ) ??
+      return await _channel.invokeMethod<bool>('setWhitelist', {
+            'paths': paths,
+          }) ??
           false;
     } on PlatformException catch (e) {
-      throw FormatException(e.message ?? 'Écriture de la whitelist impossible.');
+      throw FormatException(
+        e.message ?? 'Écriture de la whitelist impossible.',
+      );
     }
   }
 
   static Future<ToolActionResult> quarantineFile(String path) async {
     try {
       final map = stringMap(
-        await _channel.invokeMapMethod<dynamic, dynamic>(
-          'quarantineFile', {'path': path},
-        ),
+        await _channel.invokeMapMethod<dynamic, dynamic>('quarantineFile', {
+          'path': path,
+        }),
       );
       final error = _errorText(map['error']);
       if (error != null) return ToolActionResult.failure(error);
@@ -480,9 +496,9 @@ class StatsService {
   static Future<ToolActionResult> restoreQuarantine(String name) async {
     try {
       final map = stringMap(
-        await _channel.invokeMapMethod<dynamic, dynamic>(
-          'restoreQuarantine', {'name': name},
-        ),
+        await _channel.invokeMapMethod<dynamic, dynamic>('restoreQuarantine', {
+          'name': name,
+        }),
       );
       final error = _errorText(map['error']);
       if (error != null) return ToolActionResult.failure(error);
@@ -499,17 +515,21 @@ class StatsService {
 
   static Future<List<String>> getQuarantine() async {
     try {
-      final list = await _channel.invokeListMethod<String>('getQuarantine') ?? [];
+      final list =
+          await _channel.invokeListMethod<String>('getQuarantine') ?? [];
       return list;
     } on PlatformException catch (e) {
-      throw FormatException(e.message ?? 'Lecture de la quarantaine impossible.');
+      throw FormatException(
+        e.message ?? 'Lecture de la quarantaine impossible.',
+      );
     }
   }
 
   /// Contenu réel de la corbeille applicative (quarantaine locale).
   static Future<List<TrashItem>> getTrashItems() async {
     try {
-      final list = await _channel
+      final list =
+          await _channel
               .invokeListMethod<dynamic>('listTrash')
               .timeout(const Duration(seconds: 20)) ??
           [];
@@ -546,9 +566,9 @@ class StatsService {
   /// plus jamais de chaîne vide silencieuse en cas d'erreur native.
   static Future<String> exportLog(String format) async {
     try {
-      return await _channel.invokeMethod<String>(
-            'exportLog', {'format': format},
-          ) ??
+      return await _channel.invokeMethod<String>('exportLog', {
+            'format': format,
+          }) ??
           '';
     } on PlatformException catch (e) {
       throw FormatException(e.message ?? 'Export du journal impossible.');
@@ -564,7 +584,10 @@ class StatsService {
   static Future<String?> exportLogToFile(String format) async {
     final content = await exportLog(format);
     final normalized = format.toLowerCase();
-    final lines = content.split('\n').where((l) => l.trim().isNotEmpty).toList();
+    final lines = content
+        .split('\n')
+        .where((l) => l.trim().isNotEmpty)
+        .toList();
     if (lines.isEmpty) return null;
     // Le CSV natif contient toujours son en-tête, même sans aucune ligne.
     if (normalized == 'csv' &&
@@ -615,57 +638,122 @@ class UpdateService {
     final ownedClient = client == null;
     final httpClient = client ?? http.Client();
     try {
-      final response = await httpClient.get(
-        uri,
-        headers: const {
-          'Accept': 'application/vnd.github+json',
-          'User-Agent': 'TheGoldenClean-Updater',
-        },
-      ).timeout(const Duration(seconds: 15));
+      final response = await httpClient
+          .get(
+            uri,
+            headers: const {
+              'Accept': 'application/vnd.github+json',
+              'User-Agent': 'TheGoldenClean-Updater',
+            },
+          )
+          .timeout(const Duration(seconds: 15));
       if (response.statusCode != 200) return null;
 
-      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map<String, dynamic>) return null;
+      final data = decoded;
       // Sécurité : on ne propose que des releases stables et publiques.
       if (data['draft'] == true || data['prerelease'] == true) return null;
       final tag = (data['tag_name'] as String?) ?? '';
       final latest = AppVersion.parse(tag);
       final current = AppVersion.parse(AppConfig.version);
       if (!latest.isNewerThan(current)) return null;
-
-      final suffix = android ? AppConfig.apkAssetSuffix : AppConfig.exeAssetSuffix;
-      final assets = (data['assets'] as List?) ?? [];
-      Map<String, dynamic>? chosen;
-      for (final raw in assets) {
-        if (raw is! Map<String, dynamic>) continue;
-        final name = (raw['name'] as String?)?.toLowerCase() ?? '';
-        if (name.endsWith(suffix)) {
-          chosen = raw;
-          break;
-        }
-      }
-      if (chosen == null) return null;
-
-      final rawName = (chosen['name'] as String?) ?? 'update$suffix';
-      // On garde uniquement le nom de fichier : jamais un chemin fourni par le réseau.
-      final assetName = rawName.split(RegExp(r'[\\/]')).last;
-      if (assetName.isEmpty) return null;
-      final downloadUrl = (chosen['browser_download_url'] as String?) ?? '';
-      if (!downloadUrl.startsWith('https://')) return null;
-
-      final digest = (chosen['digest'] as String?) ?? '';
-      final sha = digest.startsWith('sha256:') ? digest.substring(7) : '';
-      return ReleaseInfo(
-        version: tag.replaceFirst(RegExp(r'^v'), ''),
-        notes: (data['body'] as String?) ?? 'Nouvelle version disponible.',
-        assetName: assetName,
-        downloadUrl: downloadUrl,
-        sha256: sha,
-        size: (chosen['size'] as num?)?.toInt() ?? 0,
-        htmlUrl: (data['html_url'] as String?) ?? uri.toString(),
-      );
+      return parseReleaseInfo(data, android: android, fallbackUri: uri);
     } catch (e) {
       debugPrint('checkLatest: $e');
       return null;
+    } finally {
+      if (ownedClient) httpClient.close();
+    }
+  }
+
+  /// Transforme une entrée de l'API GitHub en données réellement publiées.
+  /// Aucune taille ni empreinte n'est calculée ou inventée ici.
+  static ReleaseInfo? parseReleaseInfo(
+    Map<String, dynamic> data, {
+    required bool android,
+    required Uri fallbackUri,
+  }) {
+    if (data['draft'] == true || data['prerelease'] == true) return null;
+    final tag = (data['tag_name'] as String?) ?? '';
+    final suffix = android
+        ? AppConfig.apkAssetSuffix
+        : AppConfig.exeAssetSuffix;
+    final assets = (data['assets'] as List?) ?? [];
+    Map<String, dynamic>? chosen;
+    for (final raw in assets) {
+      if (raw is! Map<String, dynamic>) continue;
+      final name = (raw['name'] as String?)?.toLowerCase() ?? '';
+      if (name.endsWith(suffix)) {
+        chosen = raw;
+        break;
+      }
+    }
+    if (chosen == null) return null;
+
+    final rawName = (chosen['name'] as String?) ?? 'update$suffix';
+    // On garde uniquement le nom de fichier : jamais un chemin fourni par le réseau.
+    final assetName = rawName.split(RegExp(r'[\\/]')).last;
+    if (assetName.isEmpty) return null;
+    final downloadUrl = (chosen['browser_download_url'] as String?) ?? '';
+    if (!downloadUrl.startsWith('https://')) return null;
+
+    final digest = (chosen['digest'] as String?) ?? '';
+    final sha = digest.startsWith('sha256:') ? digest.substring(7) : '';
+    return ReleaseInfo(
+      version: tag.replaceFirst(RegExp(r'^v'), ''),
+      notes: (data['body'] as String?) ?? 'Nouvelle version disponible.',
+      assetName: assetName,
+      downloadUrl: downloadUrl,
+      sha256: sha,
+      size: (chosen['size'] as num?)?.toInt() ?? 0,
+      htmlUrl: (data['html_url'] as String?) ?? fallbackUri.toString(),
+    );
+  }
+
+  /// Deux dernières releases STABLES pour l'assistant de mise à jour.
+  /// En cas d'absence de réseau, de réponse invalide ou d'assets manquants,
+  /// la liste est vide : l'interface affiche alors un état vide explicite.
+  static Future<List<ReleaseInfo>> fetchRecentStableReleases({
+    int limit = 2,
+    http.Client? client,
+  }) async {
+    if (limit <= 0) return const <ReleaseInfo>[];
+    if (AppConfig.githubRepo.startsWith('TON_PSEUDO')) {
+      return const <ReleaseInfo>[];
+    }
+    final perPage = (limit + 5).clamp(1, 20);
+    final uri = Uri.parse(
+      'https://api.github.com/repos/${AppConfig.githubRepo}/releases'
+      '?per_page=$perPage',
+    );
+    final ownedClient = client == null;
+    final httpClient = client ?? http.Client();
+    try {
+      final response = await httpClient
+          .get(
+            uri,
+            headers: const {
+              'Accept': 'application/vnd.github+json',
+              'User-Agent': 'TheGoldenClean-Updater',
+            },
+          )
+          .timeout(const Duration(seconds: 15));
+      if (response.statusCode != 200) return const <ReleaseInfo>[];
+      final decoded = jsonDecode(response.body);
+      if (decoded is! List) return const <ReleaseInfo>[];
+      final releases = <ReleaseInfo>[];
+      for (final raw in decoded) {
+        if (raw is! Map<String, dynamic>) continue;
+        final release = parseReleaseInfo(raw, android: true, fallbackUri: uri);
+        if (release == null) continue;
+        releases.add(release);
+        if (releases.length == limit) break;
+      }
+      return List<ReleaseInfo>.unmodifiable(releases);
+    } catch (e) {
+      debugPrint('fetchRecentStableReleases: $e');
+      return const <ReleaseInfo>[];
     } finally {
       if (ownedClient) httpClient.close();
     }
@@ -697,9 +785,13 @@ class UpdateService {
     // On écrit dans le dossier Téléchargements public pour que le fichier
     // apparaisse directement dans le gestionnaire de fichiers Android.
     final downloads = await StatsService.getDownloadsDirectory();
-    final folder = Directory('$downloads${Platform.pathSeparator}The Golden Clean');
+    final folder = Directory(
+      '$downloads${Platform.pathSeparator}The Golden Clean',
+    );
     if (!await folder.exists()) await folder.create(recursive: true);
-    final file = File('${folder.path}${Platform.pathSeparator}${release.assetName}');
+    final file = File(
+      '${folder.path}${Platform.pathSeparator}${release.assetName}',
+    );
 
     // Déjà téléchargé et vérifié ? On ne retélécharge pas (utile après une
     // erreur d'installation ou un redémarrage).
@@ -728,7 +820,9 @@ class UpdateService {
     final request = http.Request('GET', Uri.parse(release.downloadUrl));
     late final http.StreamedResponse response;
     try {
-      response = await httpClient.send(request).timeout(const Duration(minutes: 5));
+      response = await httpClient
+          .send(request)
+          .timeout(const Duration(minutes: 5));
     } catch (e) {
       if (ownedClient) httpClient.close();
       rethrow;
@@ -755,7 +849,9 @@ class UpdateService {
 
     if (release.size > 0 && await part.length() != release.size) {
       await part.delete();
-      throw const FormatException('Taille de téléchargement incorrecte : mise à jour refusée.');
+      throw const FormatException(
+        'Taille de téléchargement incorrecte : mise à jour refusée.',
+      );
     }
     // SHA-256 toujours calculé en flux, même si la release ne publie pas
     // de digest : l'historique local n'affiche qu'une valeur réellement mesurée.
@@ -763,7 +859,9 @@ class UpdateService {
     if (release.sha256.isNotEmpty &&
         actual.toLowerCase() != release.sha256.toLowerCase()) {
       await part.delete();
-      throw const FormatException('Signature SHA-256 invalide : mise à jour refusée.');
+      throw const FormatException(
+        'Signature SHA-256 invalide : mise à jour refusée.',
+      );
     }
     final savedBytes = await part.length();
     if (await file.exists()) await file.delete();
@@ -827,12 +925,12 @@ class SettingsImportPlan {
   });
 
   factory SettingsImportPlan.invalid(String message) => SettingsImportPlan._(
-        ok: false,
-        message: message,
-        toApply: const <String, Object>{},
-        ignored: const <String>[],
-        unsignedWarning: false,
-      );
+    ok: false,
+    message: message,
+    toApply: const <String, Object>{},
+    ignored: const <String>[],
+    unsignedWarning: false,
+  );
 
   String get summary => toApply.keys.map(SettingsService.labelFor).join(', ');
 }
@@ -844,8 +942,9 @@ class SettingsService {
 
   /// Canal séparé du canal natif des stats : le plugin existant n'est pas
   /// modifié et ne peut pas être écrasé par un second gestionnaire.
-  static const MethodChannel _settingsChannel =
-      MethodChannel('com.youssef.tuto14/settings');
+  static const MethodChannel _settingsChannel = MethodChannel(
+    'com.youssef.tuto14/settings',
+  );
 
   static const String prefThemeMode = 'theme_mode';
   static const String prefLegacyDark = 'dark_mode_enabled';
@@ -859,6 +958,8 @@ class SettingsService {
   static const String prefKiosk = KioskSettings.prefKey;
   static const String prefHighContrast = HighContrastSettings.prefKey;
   static const String prefLanguage = LanguageSettings.prefKey;
+  static const String prefCustomLabels = kCustomLabelsKey;
+  static const String prefCompactMode = CompactModeSettings.prefKey;
 
   /// Clé HMAC locale, générée une seule fois avec `Random.secure()`.
   /// Stockée dans les SharedPreferences de l'application : ce n'est PAS un
@@ -885,6 +986,8 @@ class SettingsService {
     prefKiosk,
     prefHighContrast,
     prefLanguage,
+    prefCustomLabels,
+    prefCompactMode,
   ];
 
   static const Map<String, String> _labels = <String, String>{
@@ -900,6 +1003,8 @@ class SettingsService {
     prefKiosk: 'Mode kiosque',
     prefHighContrast: 'Contraste élevé',
     prefLanguage: 'Langue',
+    prefCustomLabels: 'Étiquettes personnalisées',
+    prefCompactMode: 'Mode compact',
   };
 
   static String labelFor(String key) => _labels[key] ?? key;
@@ -928,7 +1033,9 @@ class SettingsService {
       final stored = prefs.getString(prefExportSigningKey);
       if (stored != null) {
         final decoded = _hexDecode(stored);
-        if (decoded != null && decoded.length == _signingKeyBytes) return decoded;
+        if (decoded != null && decoded.length == _signingKeyBytes) {
+          return decoded;
+        }
       }
       final random = Random.secure();
       final key = List<int>.generate(
@@ -968,7 +1075,10 @@ class SettingsService {
       for (final key in exportableKeys) {
         if (!prefs.containsKey(key)) continue;
         final value = prefs.get(key);
-        if (value is String || value is bool || value is int || value is double) {
+        if (value is String ||
+            value is bool ||
+            value is int ||
+            value is double) {
           payload[key] = value;
         }
       }
@@ -1028,7 +1138,8 @@ class SettingsService {
       (k, v) => MapEntry<String, dynamic>(k.toString(), v),
     );
 
-    final isSignedEnvelope = map['algorithm'] == signatureAlgorithm &&
+    final isSignedEnvelope =
+        map['algorithm'] == signatureAlgorithm &&
         map.containsKey('signature') &&
         map.containsKey('payload');
     if (!isSignedEnvelope) {
@@ -1113,6 +1224,7 @@ class SettingsService {
           case prefLowInk:
           case prefKiosk:
           case prefHighContrast:
+          case prefCompactMode:
             if (value is bool) {
               toApply[key] = value;
             } else {
@@ -1120,7 +1232,8 @@ class SettingsService {
             }
             break;
           case prefTextScale:
-            if (value is num && TextScaleSettings.options.contains(value.toDouble())) {
+            if (value is num &&
+                TextScaleSettings.options.contains(value.toDouble())) {
               toApply[key] = value.toDouble();
             } else {
               invalid.add(key);
@@ -1146,6 +1259,17 @@ class SettingsService {
           case prefProfiles:
             if (value is String && CleanProfiles.parseProfiles(value) != null) {
               toApply[key] = value;
+            } else {
+              invalid.add(key);
+            }
+            break;
+          case prefCustomLabels:
+            if (value is String) {
+              final parsed = CustomLabels.parse(value);
+              final canonical = jsonEncode(
+                parsed.values.map((label) => label.toJson()).toList(),
+              );
+              toApply[key] = canonical;
             } else {
               invalid.add(key);
             }
@@ -1214,6 +1338,8 @@ class SettingsService {
       if (kiosk is bool) KioskSettings.enabled.value = kiosk;
       final contrast = plan.toApply[prefHighContrast];
       if (contrast is bool) HighContrastSettings.enabled.value = contrast;
+      final compact = plan.toApply[prefCompactMode];
+      if (compact is bool) CompactModeSettings.enabled.value = compact;
       final language = plan.toApply[prefLanguage];
       if (language is String) LanguageSettings.code.value = language;
       final scale = plan.toApply[prefTextScale];
@@ -1223,22 +1349,24 @@ class SettingsService {
           plan.toApply.containsKey(prefCustomText)) {
         final current = CustomThemeSettings.colors.value;
         CustomThemeSettings.colors.value = CustomThemeColors(
-          accentHex: (plan.toApply[prefCustomAccent] as String?) ??
-              current.accentHex,
-          bgHex:
-              (plan.toApply[prefCustomBg] as String?) ?? current.bgHex,
-          textHex:
-              (plan.toApply[prefCustomText] as String?) ?? current.textHex,
+          accentHex:
+              (plan.toApply[prefCustomAccent] as String?) ?? current.accentHex,
+          bgHex: (plan.toApply[prefCustomBg] as String?) ?? current.bgHex,
+          textHex: (plan.toApply[prefCustomText] as String?) ?? current.textHex,
         );
       }
       if (plan.toApply.containsKey(prefProfiles)) {
         cleanProfilesRevision.value++;
       }
+      final importedLabels = plan.toApply[prefCustomLabels];
+      if (importedLabels is String) {
+        await CustomLabels.replace(CustomLabels.parse(importedLabels));
+      }
 
       final ignored = plan.ignored.isEmpty
           ? ''
           : ' ${plan.ignored.length} clé(s) inconnue(s) ignorée(s) ; '
-              'les réglages existants n’ont pas été effacés.';
+                'les réglages existants n’ont pas été effacés.';
       return '${plan.toApply.length} réglage(s) restauré(s) : '
           '${plan.summary}.$ignored Les autres préférences ont été conservées.';
     } catch (e) {
@@ -1297,7 +1425,9 @@ class LanSyncService {
       if (existing != null && isValidToken(existing)) return existing;
       final random = Random.secure();
       final bytes = List<int>.generate(16, (_) => random.nextInt(256));
-      final token = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+      final token = bytes
+          .map((b) => b.toRadixString(16).padLeft(2, '0'))
+          .join();
       await prefs.setString(kLanPrefToken, token);
       return token;
     } catch (e) {
@@ -1331,9 +1461,9 @@ class LanSyncService {
   static Future<bool> setLocalPayload(String payloadJson) async {
     if (utf8.encode(payloadJson).length > kLanMaxPayloadBytes) return false;
     try {
-      return await _channel.invokeMethod<bool>(
-            'setLocalPayload', {'payloadJson': payloadJson},
-          ) ??
+      return await _channel.invokeMethod<bool>('setLocalPayload', {
+            'payloadJson': payloadJson,
+          }) ??
           false;
     } catch (e) {
       debugPrint('setLocalPayload: $e');
@@ -1347,9 +1477,10 @@ class LanSyncService {
   }) async {
     if (!isValidPort(port) || !isValidToken(token)) return false;
     try {
-      return await _channel.invokeMethod<bool>(
-            'startServer', {'port': port, 'token': token},
-          ) ??
+      return await _channel.invokeMethod<bool>('startServer', {
+            'port': port,
+            'token': token,
+          }) ??
           false;
     } catch (e) {
       debugPrint('startServer: $e');

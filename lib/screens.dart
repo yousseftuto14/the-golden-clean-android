@@ -1,11 +1,15 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'clean_calendar.dart';
 import 'clean_history.dart';
+import 'compact_mode.dart';
 import 'clean_profiles.dart';
 import 'accessibility_guide.dart';
 import 'config.dart';
+import 'contextual_suggestions.dart';
+import 'custom_labels.dart';
 import 'dashboard_order.dart';
 import 'dyslexia.dart';
 import 'favorites.dart';
@@ -28,6 +32,7 @@ import 'settings_history_screen.dart';
 import 'state.dart';
 import 'theme.dart';
 import 'ui_kit.dart';
+import 'update_assistant.dart';
 import 'update_dialog.dart';
 import 'version_compare_screen.dart';
 import 'version_history.dart';
@@ -70,7 +75,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final usedStorage = (_stats.totalStorage - _stats.freeStorage).clamp(0, 1 << 60);
+    final usedStorage = (_stats.totalStorage - _stats.freeStorage).clamp(
+      0,
+      1 << 60,
+    );
     // Cartes réelles, une seule fois chacune : l'ordre ne peut pas en perdre.
     final cards = <String, Widget>{
       'session': SectionCard(
@@ -85,7 +93,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
           icon: Icons.system_update,
           child: Row(
             children: [
-              Icon(Icons.check_circle, color: AppColors.mint(context), size: 18),
+              Icon(
+                Icons.check_circle,
+                color: AppColors.mint(context),
+                size: 18,
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
@@ -182,7 +194,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ? usedStorage * 100 / _stats.totalStorage
               : 0,
           color: AppColors.mint(context),
-          trailing: '${formatBytes(usedStorage)} / ${formatBytes(_stats.totalStorage)}',
+          trailing:
+              '${formatBytes(usedStorage)} / ${formatBytes(_stats.totalStorage)}',
         ),
       ),
     };
@@ -226,9 +239,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      tr('Long-appui puis glisser, ou boutons Monter/Descendre. '
-                          'L’ordre est conservé sur cet appareil.'),
-                      style: TextStyle(fontSize: 12, color: AppColors.muted(context)),
+                      tr(
+                        'Long-appui puis glisser, ou boutons Monter/Descendre. '
+                        'L’ordre est conservé sur cet appareil.',
+                      ),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppColors.muted(context),
+                      ),
                     ),
                     const SizedBox(height: 10),
                     AccessibleButton(
@@ -349,7 +367,8 @@ class _ProcessesScreenState extends State<ProcessesScreen> {
       _usageAccess = results[1] as bool;
       _loading = false;
       if (_processes.isEmpty && !_usageAccess) {
-        _error = 'Android masque les processus des autres applications depuis '
+        _error =
+            'Android masque les processus des autres applications depuis '
             'la version 5.0. Sans « Accès aux données d’utilisation », seul le '
             'processus de The Golden Clean est visible.';
       }
@@ -398,10 +417,13 @@ class _ProcessesScreenState extends State<ProcessesScreen> {
                 child: Text(
                   _usageAccess
                       ? '${distinctProcessCount(_processes)} observation(s) réelle(s) '
-                          '· applications récentes autorisées'
+                            '· applications récentes autorisées'
                       : '${distinctProcessCount(_processes)} observation(s) '
-                          '· accès aux usages non accordé',
-                  style: TextStyle(fontSize: 11, color: AppColors.muted(context)),
+                            '· accès aux usages non accordé',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppColors.muted(context),
+                  ),
                 ),
               ),
               SizedBox(
@@ -437,85 +459,84 @@ class _ProcessesScreenState extends State<ProcessesScreen> {
                   ),
                 )
               : filtered.isEmpty
-                  ? Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              _query.isEmpty
-                                  ? (_error ??
-                                      'Aucun processus observable sur cet appareil.')
-                                  : 'Aucun résultat pour « $_query ».',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: AppColors.muted(context),
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            AccessibleButton(
-                              label: 'RÉACTUALISER',
-                              icon: Icons.refresh,
-                              filled: false,
-                              onPressed: _load,
-                            ),
-                          ],
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _query.isEmpty
+                              ? (_error ??
+                                    'Aucun processus observable sur cet appareil.')
+                              : 'Aucun résultat pour « $_query ».',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: AppColors.muted(context),
+                          ),
                         ),
-                      ),
-                    )
-                  : RefreshIndicator(
-                      onRefresh: _load,
-                      child: ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                        itemCount: filtered.length,
-                        itemBuilder: (context, index) {
-                          final p = filtered[index];
-                          final memoryKnown =
-                              p.source != 'usage_stats' || p.memoryMb > 0;
-                          return Card(
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            child: ListTile(
-                              leading: CircleAvatar(
-                                backgroundColor:
-                                    AppColors.backgroundDeep(context),
-                                child: Icon(
-                                  p.isSystem ? Icons.shield : Icons.apps,
-                                  color: p.isSystem
-                                      ? AppColors.sky(context)
-                                      : AppColors.primary(context),
-                                  size: 18,
-                                ),
-                              ),
-                              title: Text(
-                                p.displayName,
-                                style: const TextStyle(fontSize: 13),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              subtitle: Text(
-                                p.pid > 0
-                                    ? 'PID ${p.pid} · ${p.packageName.isEmpty ? p.name : p.packageName}'
-                                    : '${p.packageName} · application récente',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              trailing: Text(
-                                memoryKnown
-                                    ? '${p.memoryMb.toStringAsFixed(1)} Mo'
-                                    : 'RAM —',
-                                style: TextStyle(
-                                  color: AppColors.primary(context),
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
+                        const SizedBox(height: 12),
+                        AccessibleButton(
+                          label: 'RÉACTUALISER',
+                          icon: Icons.refresh,
+                          filled: false,
+                          onPressed: _load,
+                        ),
+                      ],
                     ),
+                  ),
+                )
+              : RefreshIndicator(
+                  onRefresh: _load,
+                  child: ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                    itemCount: filtered.length,
+                    itemBuilder: (context, index) {
+                      final p = filtered[index];
+                      final memoryKnown =
+                          p.source != 'usage_stats' || p.memoryMb > 0;
+                      return Card(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: ListTile(
+                          leading: CircleAvatar(
+                            backgroundColor: AppColors.backgroundDeep(context),
+                            child: Icon(
+                              p.isSystem ? Icons.shield : Icons.apps,
+                              color: p.isSystem
+                                  ? AppColors.sky(context)
+                                  : AppColors.primary(context),
+                              size: 18,
+                            ),
+                          ),
+                          title: Text(
+                            p.displayName,
+                            style: const TextStyle(fontSize: 13),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            p.pid > 0
+                                ? 'PID ${p.pid} · ${p.packageName.isEmpty ? p.name : p.packageName}'
+                                : '${p.packageName} · application récente',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          trailing: Text(
+                            memoryKnown
+                                ? '${p.memoryMb.toStringAsFixed(1)} Mo'
+                                : 'RAM —',
+                            style: TextStyle(
+                              color: AppColors.primary(context),
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
         ),
       ],
     );
@@ -537,6 +558,8 @@ class _CleaningScreenState extends State<CleaningScreen> {
   bool _hasAccess = false;
   CleanResult? _result;
   List<CleanProfile> _profiles = <CleanProfile>[];
+  List<ContextualSuggestion> _suggestions = <ContextualSuggestion>[];
+  int _freeStorageBytes = 0;
   final TextEditingController _profileNameController = TextEditingController();
   String _profileMessage = '';
 
@@ -545,6 +568,8 @@ class _CleaningScreenState extends State<CleaningScreen> {
     super.initState();
     cleanProfilesRevision.addListener(_onProfilesChanged);
     CleaningFavorites.ids.addListener(_onFavoritesChanged);
+    CustomLabels.entries.addListener(_onFavoritesChanged);
+    cleanScanRequest.addListener(_onScanRequested);
     _prepare();
     _loadProfiles();
   }
@@ -553,6 +578,8 @@ class _CleaningScreenState extends State<CleaningScreen> {
   void dispose() {
     cleanProfilesRevision.removeListener(_onProfilesChanged);
     CleaningFavorites.ids.removeListener(_onFavoritesChanged);
+    CustomLabels.entries.removeListener(_onFavoritesChanged);
+    cleanScanRequest.removeListener(_onScanRequested);
     _profileNameController.dispose();
     super.dispose();
   }
@@ -560,6 +587,11 @@ class _CleaningScreenState extends State<CleaningScreen> {
   void _onProfilesChanged() => _loadProfiles();
   void _onFavoritesChanged() {
     if (mounted) setState(() {});
+  }
+
+  /// Commande vocale « analyser » : relance de l'analyse existante uniquement.
+  void _onScanRequested() {
+    if (mounted) _prepare();
   }
 
   /// Les favoris remontent en tête sans modifier l'ordre réel des catégories.
@@ -583,10 +615,19 @@ class _CleaningScreenState extends State<CleaningScreen> {
     setState(() => _scanning = true);
     final access = await StatsService.hasStorageAccess();
     final list = await StatsService.scanCleanables();
+    final stats = await StatsService.getStats();
     if (!mounted) return;
     setState(() {
       _hasAccess = access;
       _categories = list;
+      _freeStorageBytes = stats.freeStorage;
+      _suggestions = buildContextualSuggestions(
+        categories: list,
+        now: DateTime.now(),
+        freeStorageBytes: stats.freeStorage,
+        history: cleanHistory.entries,
+        favoriteIds: CleaningFavorites.ids.value,
+      );
       // Sécurité : aucune catégorie n'est cochée automatiquement.
       _selected.clear();
       _scanning = false;
@@ -712,10 +753,10 @@ class _CleaningScreenState extends State<CleaningScreen> {
         ..addAll(usable);
       _profileMessage = usable.isEmpty
           ? 'Aucune catégorie du profil « ${profile.name} » n’est disponible '
-              'dans cette analyse.'
+                'dans cette analyse.'
           : 'Profil « ${profile.name} » appliqué : ${usable.length} '
-              'catégorie(s) cochée(s), rien de plus. Aucun nettoyage lancé.'
-              '${skipped > 0 ? ' $skipped catégorie(s) indisponible(s) ignorée(s).' : ''}';
+                'catégorie(s) cochée(s), rien de plus. Aucun nettoyage lancé.'
+                '${skipped > 0 ? ' $skipped catégorie(s) indisponible(s) ignorée(s).' : ''}';
     });
   }
 
@@ -793,6 +834,96 @@ class _CleaningScreenState extends State<CleaningScreen> {
             ),
           ),
           const SizedBox(height: 14),
+          ValueListenableBuilder<String>(
+            valueListenable: voiceNotice,
+            builder: (context, notice, _) => notice.isEmpty
+                ? const SizedBox.shrink()
+                : SectionCard(
+                    title: tr('Commande vocale'),
+                    icon: Icons.record_voice_over,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(notice, style: const TextStyle(fontSize: 12)),
+                        const SizedBox(height: 10),
+                        AccessibleButton(
+                          label: 'MASQUER',
+                          icon: Icons.close,
+                          filled: false,
+                          tooltip: 'Masquer ce message sans rien modifier',
+                          onPressed: () => voiceNotice.value = '',
+                        ),
+                      ],
+                    ),
+                  ),
+          ),
+          SectionCard(
+            title: tr('Suggestions contextuelles'),
+            icon: Icons.lightbulb_outline,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Basées uniquement sur l’analyse en cours, l’historique '
+                  'réel, tes favoris et l’espace libre mesuré '
+                  '(${formatBytes(_freeStorageBytes)}). Aucune action '
+                  'automatique : coche explicitement ce que tu veux.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.muted(context),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                if (_suggestions.isEmpty)
+                  Text(
+                    'Aucune suggestion : aucune donnée réelle disponible '
+                    'pour cette heure, cet espace libre ou ces favoris.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.muted(context),
+                    ),
+                  )
+                else
+                  for (final suggestion in _suggestions)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Semantics(
+                              label:
+                                  '${suggestion.title}. ${suggestion.explanation}',
+                              child: Text(
+                                '${suggestion.title} · '
+                                '${formatBytes(suggestion.bytes)} · '
+                                '${suggestion.fileCount} fichiers\n'
+                                '${suggestion.explanation}',
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          AccessibleButton(
+                            label: 'COCHER',
+                            icon: Icons.check_box_outlined,
+                            filled: false,
+                            tooltip:
+                                'Ajouter uniquement à la sélection : '
+                                'la suppression demandera confirmation',
+                            onPressed: () {
+                              HapticSettings.tap();
+                              setState(() {
+                                _selected.add(suggestion.categoryId);
+                              });
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
           AccessibleButton(
             label: 'ASSISTANT GUIDÉ',
             icon: Icons.flag,
@@ -828,7 +959,8 @@ class _CleaningScreenState extends State<CleaningScreen> {
                   AccessibleButton(
                     label: 'AUTORISER L’ACCÈS',
                     icon: Icons.lock_open,
-                    tooltip: 'Autoriser l’accès aux fichiers publics via Android',
+                    tooltip:
+                        'Autoriser l’accès aux fichiers publics via Android',
                     onPressed: _requestAccess,
                   ),
                 ],
@@ -847,77 +979,81 @@ class _CleaningScreenState extends State<CleaningScreen> {
                     ),
                   )
                 : _categories.isEmpty
-                    ? const Text('Aucun élément détecté.')
-                    : Column(
-                        children: [
-                          ..._orderedCategories.map(
-                            (c) {
-                              final favorite = CleaningFavorites.isFavorite(c.id);
-                              return AccessibleCheckboxTile(
-                                value: _selected.contains(c.id),
-                                onChanged: (value) => setState(() {
-                                  if (value == true) {
-                                    _selected.add(c.id);
-                                  } else {
-                                    _selected.remove(c.id);
-                                  }
-                                }),
-                                icon: favorite ? Icons.push_pin : Icons.delete_sweep,
-                                iconColor: favorite
-                                    ? AppColors.primary(context)
-                                    : AppColors.sky(context),
-                                title: favorite ? '★ ${c.title}' : c.title,
-                                subtitle: '${c.description}\n'
-                                    '${c.fileCount} fichiers · ${formatBytes(c.bytes)}'
-                                    '${c.samples.isEmpty ? '' : ' · ex. ${c.samples.first}'}',
-                                action: SizedBox(
-                                  width: 48,
-                                  height: 48,
-                                  child: IconButton(
-                                    tooltip: favorite
-                                        ? 'Retirer des favoris de nettoyage'
-                                        : 'Épingler dans les favoris de nettoyage',
-                                    icon: Icon(
-                                      favorite ? Icons.star : Icons.star_border,
-                                      color: favorite
-                                          ? Colors.amber
-                                          : AppColors.muted(context),
-                                    ),
-                                    onPressed: () => _toggleFavorite(c.id),
-                                  ),
-                                ),
-                              );
-                            },
+                ? const Text('Aucun élément détecté.')
+                : Column(
+                    children: [
+                      ..._orderedCategories.map((c) {
+                        final favorite = CleaningFavorites.isFavorite(c.id);
+                        final shown = CustomLabels.labelFor(c.id, c.title);
+                        final customColor = CustomLabels.colorFor(c.id);
+                        return AccessibleCheckboxTile(
+                          value: _selected.contains(c.id),
+                          onChanged: (value) => setState(() {
+                            if (value == true) {
+                              _selected.add(c.id);
+                            } else {
+                              _selected.remove(c.id);
+                            }
+                          }),
+                          icon: favorite ? Icons.push_pin : Icons.delete_sweep,
+                          iconColor:
+                              customColor ??
+                              (favorite
+                                  ? AppColors.primary(context)
+                                  : AppColors.sky(context)),
+                          title: favorite ? '★ $shown' : shown,
+                          subtitle:
+                              '${c.description}\n'
+                              '${c.fileCount} fichiers · ${formatBytes(c.bytes)}'
+                              '${c.samples.isEmpty ? '' : ' · ex. ${c.samples.first}'}',
+                          action: SizedBox(
+                            width: 48,
+                            height: 48,
+                            child: IconButton(
+                              tooltip: favorite
+                                  ? 'Retirer des favoris de nettoyage'
+                                  : 'Épingler dans les favoris de nettoyage',
+                              icon: Icon(
+                                favorite ? Icons.star : Icons.star_border,
+                                color: favorite
+                                    ? Colors.amber
+                                    : AppColors.muted(context),
+                              ),
+                              onPressed: () => _toggleFavorite(c.id),
+                            ),
                           ),
-                          const SizedBox(height: 10),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: AccessibleButton(
-                                  label: 'ANALYSE COMPLÈTE',
-                                  icon: Icons.refresh,
-                                  filled: false,
-                                  tooltip: 'Relancer l’analyse de toutes les catégories',
-                                  onPressed: _scanning ? null : _prepare,
-                                ),
-                              ),
-                              const SizedBox(width: 16),
-                              Expanded(
-                                child: AccessibleButton(
-                                  label: 'NETTOYER',
-                                  icon: Icons.delete_forever,
-                                  destructive: true,
-                                  tooltip: 'Supprimer les catégories cochées après confirmation',
-                                  onPressed: _cleaning || _selected.isEmpty
-                                      ? null
-                                      : _confirmClean,
-                                  busy: _cleaning,
-                                ),
-                              ),
-                            ],
+                        );
+                      }),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: AccessibleButton(
+                              label: 'ANALYSE COMPLÈTE',
+                              icon: Icons.refresh,
+                              filled: false,
+                              tooltip:
+                                  'Relancer l’analyse de toutes les catégories',
+                              onPressed: _scanning ? null : _prepare,
+                            ),
+                          ),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: AccessibleButton(
+                              label: 'NETTOYER',
+                              icon: Icons.delete_forever,
+                              destructive: true,
+                              tooltip: 'Supprimer les catégories cochées après confirmation',
+                              onPressed: _cleaning || _selected.isEmpty
+                                  ? null
+                                  : _confirmClean,
+                              busy: _cleaning,
+                            ),
                           ),
                         ],
                       ),
+                    ],
+                  ),
           ),
           SectionCard(
             title: tr('Profils personnalisés'),
@@ -1016,7 +1152,8 @@ class _CleaningScreenState extends State<CleaningScreen> {
                                 label: 'APPLIQUER',
                                 icon: Icons.checklist,
                                 filled: false,
-                                tooltip: 'Cocher exactement les catégories du '
+                                tooltip:
+                                    'Cocher exactement les catégories du '
                                     'profil, sans nettoyer',
                                 onPressed: () => _applyProfile(profile),
                               ),
@@ -1024,7 +1161,8 @@ class _CleaningScreenState extends State<CleaningScreen> {
                                 label: 'SUPPRIMER',
                                 icon: Icons.delete_outline,
                                 destructive: true,
-                                tooltip: 'Supprimer ce profil après confirmation',
+                                tooltip:
+                                    'Supprimer ce profil après confirmation',
                                 onPressed: () => _deleteProfile(profile),
                               ),
                             ],
@@ -1046,6 +1184,7 @@ class _CleaningScreenState extends State<CleaningScreen> {
               ],
             ),
           ),
+          CustomLabelsCard(categories: _categories),
           if (_result != null)
             SectionCard(
               title: tr('Résultat du nettoyage'),
@@ -1062,7 +1201,9 @@ class _CleaningScreenState extends State<CleaningScreen> {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  ..._result!.entries.take(6).map(
+                  ..._result!.entries
+                      .take(6)
+                      .map(
                         (e) => Padding(
                           padding: const EdgeInsets.only(bottom: 4),
                           child: Text(
@@ -1081,13 +1222,20 @@ class _CleaningScreenState extends State<CleaningScreen> {
               final values = cleanHistory.freedValues;
               final days = cleanHistory.last30Days();
               final total30 = days.fold<int>(0, (sum, d) => sum + d.freedBytes);
-              final cleans30 = days.fold<int>(0, (sum, d) => sum + d.cleanCount);
+              final cleans30 = days.fold<int>(
+                0,
+                (sum, d) => sum + d.cleanCount,
+              );
               final activeDays = days.where((d) => !d.isEmpty).length;
               final hours = cleanHistory.hourlyDistribution();
-              final hourlyCleans =
-                  hours.fold<int>(0, (sum, h) => sum + h.cleanCount);
-              final hourlyTotal =
-                  hours.fold<int>(0, (sum, h) => sum + h.freedBytes);
+              final hourlyCleans = hours.fold<int>(
+                0,
+                (sum, h) => sum + h.cleanCount,
+              );
+              final hourlyTotal = hours.fold<int>(
+                0,
+                (sum, h) => sum + h.freedBytes,
+              );
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -1223,10 +1371,7 @@ class _CleaningScreenState extends State<CleaningScreen> {
               'The Golden Clean nettoie tout ce qui est accessible légalement : '
               'caches publics, miniatures, fichiers résiduels et anciens APK '
               'téléchargés. Rien n’est fait sans que tu le voies et le chooses.',
-              style: TextStyle(
-                fontSize: 12,
-                color: AppColors.muted(context),
-              ),
+              style: TextStyle(fontSize: 12, color: AppColors.muted(context)),
             ),
           ),
         ],
@@ -1297,11 +1442,12 @@ class _StorageScreenState extends State<StorageScreen> {
     setState(() {
       _largeBusy = false;
       _largeFiles = result.items;
-      _largeMessage = result.error ??
+      _largeMessage =
+          result.error ??
           (result.items.isEmpty
               ? 'Aucun gros fichier accessible trouvé.'
               : '${result.items.length} fichier(s) réellement mesuré(s) · '
-                  '${result.scanned} examiné(s)${result.truncated ? ' · liste limitée' : ''}.');
+                    '${result.scanned} examiné(s)${result.truncated ? ' · liste limitée' : ''}.');
     });
     SoundFeedback.scanCompleted();
   }
@@ -1323,7 +1469,8 @@ class _StorageScreenState extends State<StorageScreen> {
                   label: 'RAM utilisée',
                   percent: _stats.memoryPercent,
                   color: AppColors.sky(context),
-                  trailing: '${formatBytes(_stats.usedMemory)} · '
+                  trailing:
+                      '${formatBytes(_stats.usedMemory)} · '
                       '${_stats.memoryPercent.toStringAsFixed(0)} %',
                 ),
                 MetricBar(
@@ -1409,10 +1556,14 @@ class _StorageScreenState extends State<StorageScreen> {
                     ),
                   ),
                 ],
-                ..._largeFiles.take(20).map(
+                ..._largeFiles
+                    .take(20)
+                    .map(
                       (item) => _Row(
                         label: (item['name'] as String?) ?? 'Fichier',
-                        value: formatBytes((item['size'] as num?)?.toInt() ?? 0),
+                        value: formatBytes(
+                          (item['size'] as num?)?.toInt() ?? 0,
+                        ),
                       ),
                     ),
               ],
@@ -1444,27 +1595,27 @@ class _Row extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Expanded(
-              child: Text(
-                label,
-                style: TextStyle(fontSize: 13, color: AppColors.ink(context)),
-              ),
-            ),
-            Text(
-              value,
-              style: TextStyle(
-                fontSize: 13,
-                color: AppColors.primary(context),
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
+    padding: const EdgeInsets.symmetric(vertical: 6),
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            style: TextStyle(fontSize: 13, color: AppColors.ink(context)),
+          ),
         ),
-      );
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 13,
+            color: AppColors.primary(context),
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class LogScreen extends StatefulWidget {
@@ -1483,22 +1634,24 @@ class _LogScreenState extends State<LogScreen> {
   final TextEditingController _searchController = TextEditingController();
 
   List<String> get _dates {
-    final dates = _entries
-        .map((e) => e.time.split(' ').first)
-        .where((s) => s.isNotEmpty)
-        .toSet()
-        .toList()
-      ..sort();
+    final dates =
+        _entries
+            .map((e) => e.time.split(' ').first)
+            .where((s) => s.isNotEmpty)
+            .toSet()
+            .toList()
+          ..sort();
     return dates;
   }
 
   List<String> get _categories {
-    final actions = _entries
-        .map((e) => e.action)
-        .where((s) => s.isNotEmpty)
-        .toSet()
-        .toList()
-      ..sort();
+    final actions =
+        _entries
+            .map((e) => e.action)
+            .where((s) => s.isNotEmpty)
+            .toSet()
+            .toList()
+          ..sort();
     return actions;
   }
 
@@ -1561,9 +1714,11 @@ class _LogScreenState extends State<LogScreen> {
     try {
       final path = await StatsService.exportLogToFile(format);
       if (!mounted) return;
-      setState(() => _message = path == null
-          ? 'Journal vide, rien à exporter.'
-          : 'Exporté : $path');
+      setState(
+        () => _message = path == null
+            ? 'Journal vide, rien à exporter.'
+            : 'Exporté : $path',
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() => _message = 'Export impossible : $e');
@@ -1696,10 +1851,8 @@ class _LogScreenState extends State<LogScreen> {
             icon: Icons.calendar_month,
             child: AnimatedBuilder(
               animation: cleanHistory,
-              builder: (context, _) => CleanCalendar(
-                entries: cleanHistory.entries,
-                logs: _entries,
-              ),
+              builder: (context, _) =>
+                  CleanCalendar(entries: cleanHistory.entries, logs: _entries),
             ),
           ),
           const SizedBox(height: 14),
@@ -1771,16 +1924,17 @@ class _LogScreenState extends State<LogScreen> {
                     ),
                   )
                 : filtered.isEmpty
-                    ? Text(
-                        'Aucun résultat pour cette recherche. Modifie le texte '
-                        'ou les filtres, ou réinitialise la recherche.',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: AppColors.muted(context),
-                        ),
-                      )
-                    : Column(
-                        children: filtered.map(
+                ? Text(
+                    'Aucun résultat pour cette recherche. Modifie le texte '
+                    'ou les filtres, ou réinitialise la recherche.',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: AppColors.muted(context),
+                    ),
+                  )
+                : Column(
+                    children: filtered
+                        .map(
                           (e) => Container(
                             margin: const EdgeInsets.only(bottom: 8),
                             padding: const EdgeInsets.all(10),
@@ -1790,7 +1944,9 @@ class _LogScreenState extends State<LogScreen> {
                                 AppColors.cornerRadius(context, 12),
                               ),
                               border: AppColors.lowInk(context)
-                                  ? Border.all(color: AppColors.outline(context))
+                                  ? Border.all(
+                                      color: AppColors.outline(context),
+                                    )
                                   : null,
                             ),
                             child: Column(
@@ -1812,8 +1968,9 @@ class _LogScreenState extends State<LogScreen> {
                               ],
                             ),
                           ),
-                        ).toList(),
-                      ),
+                        )
+                        .toList(),
+                  ),
           ),
         ],
       ),
@@ -1850,8 +2007,10 @@ class _AboutScreenState extends State<AboutScreen> {
     final picked = await PermissionService.pickPhotoBackground();
     if (picked == null) {
       if (!mounted) return;
-      setState(() => _settingsMessage =
-          'Sélection annulée ou image indisponible : aucun fond modifié.');
+      setState(
+        () => _settingsMessage =
+            'Sélection annulée ou image indisponible : aucun fond modifié.',
+      );
       return;
     }
     await PhotoBackgroundSettings.set(picked);
@@ -1922,7 +2081,9 @@ class _AboutScreenState extends State<AboutScreen> {
       final picked = await SettingsService.pickSettingsJson();
       if (picked == null) {
         if (!mounted) return;
-        setState(() => _settingsMessage = 'Import annulé : aucun réglage modifié.');
+        setState(
+          () => _settingsMessage = 'Import annulé : aucun réglage modifié.',
+        );
         return;
       }
       raw = picked;
@@ -1950,7 +2111,8 @@ class _AboutScreenState extends State<AboutScreen> {
     // supplémentaire avant toute écriture.
     if (plan.unsignedWarning) {
       if (!mounted) return;
-      const warning = 'Ce fichier est un ancien export NON SIGNÉ. '
+      const warning =
+          'Ce fichier est un ancien export NON SIGNÉ. '
           'Sa provenance et son intégrité ne peuvent pas être vérifiées. '
           'Les réglages reconnus seront remplacés après une seconde confirmation.';
       final accepted = await showDialog<bool>(
@@ -1972,7 +2134,9 @@ class _AboutScreenState extends State<AboutScreen> {
       );
       if (accepted != true) {
         if (!mounted) return;
-        setState(() => _settingsMessage = 'Import annulé : aucun réglage modifié.');
+        setState(
+          () => _settingsMessage = 'Import annulé : aucun réglage modifié.',
+        );
         return;
       }
     }
@@ -2010,7 +2174,9 @@ class _AboutScreenState extends State<AboutScreen> {
     );
     if (confirmed != true) {
       if (!mounted) return;
-      setState(() => _settingsMessage = 'Import annulé : aucun réglage modifié.');
+      setState(
+        () => _settingsMessage = 'Import annulé : aucun réglage modifié.',
+      );
       return;
     }
 
@@ -2096,17 +2262,20 @@ class _AboutScreenState extends State<AboutScreen> {
             icon: mode == ThemeSettings.modeLight
                 ? Icons.light_mode
                 : (mode == ThemeSettings.modeNightBlue
-                    ? Icons.bedtime
-                    : (mode == ThemeSettings.modeCustom
-                        ? Icons.palette
-                        : Icons.dark_mode)),
+                      ? Icons.bedtime
+                      : (mode == ThemeSettings.modeCustom
+                            ? Icons.palette
+                            : Icons.dark_mode)),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
                   'Choisis le thème. Le clair reste le défaut ; ton choix est '
                   'conservé sur le téléphone.',
-                  style: TextStyle(fontSize: 12, color: AppColors.muted(context)),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.muted(context),
+                  ),
                 ),
                 const SizedBox(height: 12),
                 _ThemeModeSelector(mode: mode),
@@ -2132,7 +2301,10 @@ class _AboutScreenState extends State<AboutScreen> {
                 Text(
                   'Agrandit le texte sans réduire les cibles tactiles (48 dp). '
                   'Valeur conservée sur le téléphone.',
-                  style: TextStyle(fontSize: 12, color: AppColors.muted(context)),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.muted(context),
+                  ),
                 ),
                 const SizedBox(height: 12),
                 Wrap(
@@ -2167,7 +2339,8 @@ class _AboutScreenState extends State<AboutScreen> {
                   value: enabled,
                   onChanged: (v) => KioskSettings.setEnabled(v),
                   title: tr('Interface sans barres'),
-                  subtitle: 'Masque la barre d’état et la navigation. '
+                  subtitle:
+                      'Masque la barre d’état et la navigation. '
                       'Un bouton « QUITTER LE MODE KIOSQUE » reste visible.',
                   icon: Icons.fullscreen,
                 ),
@@ -2176,7 +2349,10 @@ class _AboutScreenState extends State<AboutScreen> {
                   'Ce n’est PAS un verrouillage de sécurité : Android reste '
                   'accessible, aucun épinglage d’écran n’est forcé. '
                   'Le nettoyage et la surveillance ne sont jamais désactivés.',
-                  style: TextStyle(fontSize: 11, color: AppColors.muted(context)),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppColors.muted(context),
+                  ),
                 ),
               ],
             ),
@@ -2197,6 +2373,37 @@ class _AboutScreenState extends State<AboutScreen> {
           ),
         ),
         ValueListenableBuilder<bool>(
+          valueListenable: CompactModeSettings.enabled,
+          builder: (context, compact, _) => SectionCard(
+            title: tr('Mode compact'),
+            icon: Icons.density_medium,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AccessibleSwitchTile(
+                  value: compact,
+                  onChanged: (v) => CompactModeSettings.setEnabled(v),
+                  title: tr('Interface plus dense'),
+                  subtitle:
+                      'Cartes et icônes réduites, cibles tactiles '
+                      'toujours ≥ 48 dp, tooltips et Semantics conservés.',
+                  icon: Icons.density_medium,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Compatible avec les 4 thèmes, le contraste élevé, le RTL '
+                  'arabe et le mode dyslexie. Enregistré avant le premier '
+                  'affichage : aucun décalage au démarrage.',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppColors.muted(context),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        ValueListenableBuilder<bool>(
           valueListenable: LowInkSettings.enabled,
           builder: (context, lowInk, _) => SectionCard(
             title: tr('Mode faible encre'),
@@ -2205,7 +2412,8 @@ class _AboutScreenState extends State<AboutScreen> {
               value: lowInk,
               onChanged: (v) => LowInkSettings.setEnabled(v),
               title: tr('Affichage sobre'),
-              subtitle: 'Moins d’ombres, de dégradés et de transparences. '
+              subtitle:
+                  'Moins d’ombres, de dégradés et de transparences. '
                   'Compatibles avec les 3 thèmes ; le nettoyage et la '
                   'surveillance restent actifs.',
               icon: Icons.brush,
@@ -2224,15 +2432,22 @@ class _AboutScreenState extends State<AboutScreen> {
                   value: highContrast,
                   onChanged: (v) => HighContrastSettings.setEnabled(v),
                   title: tr('Contraste élevé'),
-                  subtitle: tr('Palette Very High Contrast : fond noir, texte blanc, '
-                      'bordures épaisses. Compatible avec les 4 thèmes.'),
+                  subtitle: tr(
+                    'Palette Very High Contrast : fond noir, texte blanc, '
+                    'bordures épaisses. Compatible avec les 4 thèmes.',
+                  ),
                   icon: Icons.contrast,
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  tr('Le choix est conservé sur le téléphone. Aucune couleur '
-                      'ni police n’est modifiée pour les nettoyages.'),
-                  style: TextStyle(fontSize: 11, color: AppColors.muted(context)),
+                  tr(
+                    'Le choix est conservé sur le téléphone. Aucune couleur '
+                    'ni police n’est modifiée pour les nettoyages.',
+                  ),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppColors.muted(context),
+                  ),
                 ),
               ],
             ),
@@ -2247,7 +2462,8 @@ class _AboutScreenState extends State<AboutScreen> {
               value: enabled,
               onChanged: (v) => DyslexiaSettings.setEnabled(v),
               title: tr('Espacement et interlignage généreux'),
-              subtitle: 'Contraste doux, police espacée, cibles toujours ≥ 48 dp.',
+              subtitle:
+                  'Contraste doux, police espacée, cibles toujours ≥ 48 dp.',
               icon: Icons.text_fields,
             ),
           ),
@@ -2261,7 +2477,8 @@ class _AboutScreenState extends State<AboutScreen> {
               value: enabled,
               onChanged: (v) => SoundFeedback.setEnabled(v),
               title: tr('Sons de fin d’analyse et de mise à jour'),
-              subtitle: 'Sons système courts, désactivables, sans dépendance '
+              subtitle:
+                  'Sons système courts, désactivables, sans dépendance '
                   'supplémentaire. Le mode silencieux d’Android est respecté.',
               icon: Icons.volume_up,
             ),
@@ -2281,7 +2498,8 @@ class _AboutScreenState extends State<AboutScreen> {
                     label: 'HISTORIQUE DES PERMISSIONS',
                     icon: Icons.fact_check,
                     filled: false,
-                    tooltip: 'Consulter le journal local horodaté des autorisations',
+                    tooltip:
+                        'Consulter le journal local horodaté des autorisations',
                     onPressed: () {
                       HapticSettings.tap();
                       Navigator.of(context).push<void>(
@@ -2295,12 +2513,28 @@ class _AboutScreenState extends State<AboutScreen> {
                     label: 'COMPARER LES VERSIONS',
                     icon: Icons.compare_arrows,
                     filled: false,
-                    tooltip: 'Notes, tailles et SHA-256 de deux releases réelles',
+                    tooltip:
+                        'Notes, tailles et SHA-256 de deux releases réelles',
                     onPressed: () {
                       HapticSettings.tap();
                       Navigator.of(context).push<void>(
                         MaterialPageRoute<void>(
                           builder: (_) => const VersionCompareScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                  AccessibleButton(
+                    label: 'ASSISTANT MISE À JOUR',
+                    icon: Icons.help_outline,
+                    filled: false,
+                    tooltip:
+                        'Procédure stable, deux dernières releases et clé GPG',
+                    onPressed: () {
+                      HapticSettings.tap();
+                      Navigator.of(context).push<void>(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const UpdateAssistantScreen(),
                         ),
                       );
                     },
@@ -2319,10 +2553,15 @@ class _AboutScreenState extends State<AboutScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  tr('Le français reste le défaut. L’arabe applique une '
-                      'interface de droite à gauche (RTL), sans toucher aux '
-                      'identifiants ni aux canaux.'),
-                  style: TextStyle(fontSize: 12, color: AppColors.muted(context)),
+                  tr(
+                    'Le français reste le défaut. L’arabe applique une '
+                    'interface de droite à gauche (RTL), sans toucher aux '
+                    'identifiants ni aux canaux.',
+                  ),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.muted(context),
+                  ),
                 ),
                 const SizedBox(height: 12),
                 Wrap(
@@ -2334,14 +2573,16 @@ class _AboutScreenState extends State<AboutScreen> {
                       icon: Icons.translate,
                       filled: language == LanguageSettings.french,
                       tooltip: tr('Afficher l’interface en français'),
-                      onPressed: () => LanguageSettings.set(LanguageSettings.french),
+                      onPressed: () =>
+                          LanguageSettings.set(LanguageSettings.french),
                     ),
                     AccessibleButton(
                       label: tr('Arabe'),
                       icon: Icons.translate,
                       filled: language == LanguageSettings.arabic,
                       tooltip: tr('Afficher l’interface en arabe (RTL)'),
-                      onPressed: () => LanguageSettings.set(LanguageSettings.arabic),
+                      onPressed: () =>
+                          LanguageSettings.set(LanguageSettings.arabic),
                     ),
                   ],
                 ),
@@ -2389,7 +2630,9 @@ class _AboutScreenState extends State<AboutScreen> {
                     label: tr('HISTORIQUE DES RÉGLAGES'),
                     icon: Icons.history,
                     filled: false,
-                    tooltip: tr('Consulter et exporter les changements enregistrés'),
+                    tooltip: tr(
+                      'Consulter et exporter les changements enregistrés',
+                    ),
                     onPressed: () {
                       HapticSettings.tap();
                       Navigator.of(context).push<void>(
@@ -2432,7 +2675,8 @@ class _AboutScreenState extends State<AboutScreen> {
                 label: tr('GÉNÉRER LE RAPPORT'),
                 icon: Icons.file_upload,
                 filled: false,
-                tooltip: 'Écrire rapport_<horodatage>.html dans Téléchargements',
+                tooltip:
+                    'Écrire rapport_<horodatage>.html dans Téléchargements',
                 onPressed: _exportReport,
               ),
               if (_reportMessage.isNotEmpty) ...[
@@ -2455,10 +2699,12 @@ class _AboutScreenState extends State<AboutScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                tr('Android empêche une application d’activer elle-même son '
-                    'service d’accessibilité ou de retirer le badge « application '
-                    'restreinte ». Aucun contournement n’est tenté : voici la '
-                    'procédure officielle et l’état réel du service.'),
+                tr(
+                  'Android empêche une application d’activer elle-même son '
+                  'service d’accessibilité ou de retirer le badge « application '
+                  'restreinte ». Aucun contournement n’est tenté : voici la '
+                  'procédure officielle et l’état réel du service.',
+                ),
                 style: const TextStyle(fontSize: 12),
               ),
               const SizedBox(height: 12),
@@ -2466,7 +2712,8 @@ class _AboutScreenState extends State<AboutScreen> {
                 label: tr('OUVRIR LE GUIDE'),
                 icon: Icons.help_outline,
                 filled: false,
-                tooltip: 'Lire le guide FR/AR et vérifier l’état réel du service',
+                tooltip:
+                    'Lire le guide FR/AR et vérifier l’état réel du service',
                 onPressed: () {
                   HapticSettings.tap();
                   Navigator.of(context).push<void>(
@@ -2514,10 +2761,7 @@ class _AboutScreenState extends State<AboutScreen> {
                 for (final line in _versionHistory.take(10))
                   Padding(
                     padding: const EdgeInsets.only(bottom: 6),
-                    child: Text(
-                      line,
-                      style: const TextStyle(fontSize: 12),
-                    ),
+                    child: Text(line, style: const TextStyle(fontSize: 12)),
                   ),
             ],
           ),
@@ -2529,9 +2773,13 @@ class _AboutScreenState extends State<AboutScreen> {
           child: const Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _Bullet('Vérifie GitHub au lancement, télécharge et vérifie le SHA-256'),
+              _Bullet(
+                'Vérifie GitHub au lancement, télécharge et vérifie le SHA-256',
+              ),
               _Bullet('Deux choix : télécharger dans l’app ou ouvrir GitHub'),
-              _Bullet('Installation uniquement après accord et confirmation Android'),
+              _Bullet(
+                'Installation uniquement après accord et confirmation Android',
+              ),
               _Bullet('Analyse 7 catégories de caches et résidus réels'),
               _Bullet('Écrit chaque action dans le Journal'),
               _Bullet('Aucun fichier système supprimé, aucun root requis'),
@@ -2558,21 +2806,31 @@ class _AboutScreenState extends State<AboutScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: const [
               _Bullet('Pas de root : aucun accès à /data ni au /cache système'),
-              _Bullet('Pas de fermeture des processus des autres applications '
-                  '(leur mémoire est seulement lue et affichée)'),
+              _Bullet(
+                'Pas de fermeture des processus des autres applications '
+                '(leur mémoire est seulement lue et affichée)',
+              ),
               _Bullet('Pas de suppression des dossiers privés des autres apps'),
-              _Bullet('Pas d’installation silencieuse d’APK : la confirmation '
-                  'système Android est toujours obligatoire'),
-              _Bullet('Pas de télémétrie : aucune donnée n’est envoyée ; seul '
-                  'GitHub Releases est contacté pour vérifier les mises à jour'),
-              _Bullet('Autorisation « Tous les fichiers » '
-                  '(MANAGE_EXTERNAL_STORAGE) : demandée via l’écran Android '
-                  'officiel, utilisée uniquement pour les caches publics et '
-                  'les fichiers que tu sélectionnes'),
-              _Bullet('Corbeille / quarantaine : les fichiers choisis sont '
-                  'déplacés dans le stockage interne de l’application '
-                  '(filesDir/quarantine) et peuvent être restaurés ; la '
-                  'suppression définitive, elle, est irréversible'),
+              _Bullet(
+                'Pas d’installation silencieuse d’APK : la confirmation '
+                'système Android est toujours obligatoire',
+              ),
+              _Bullet(
+                'Pas de télémétrie : aucune donnée n’est envoyée ; seul '
+                'GitHub Releases est contacté pour vérifier les mises à jour',
+              ),
+              _Bullet(
+                'Autorisation « Tous les fichiers » '
+                '(MANAGE_EXTERNAL_STORAGE) : demandée via l’écran Android '
+                'officiel, utilisée uniquement pour les caches publics et '
+                'les fichiers que tu sélectionnes',
+              ),
+              _Bullet(
+                'Corbeille / quarantaine : les fichiers choisis sont '
+                'déplacés dans le stockage interne de l’application '
+                '(filesDir/quarantine) et peuvent être restaurés ; la '
+                'suppression définitive, elle, est irréversible',
+              ),
             ],
           ),
         ),
@@ -2660,28 +2918,26 @@ class _CustomThemeEditorState extends State<_CustomThemeEditor> {
       _message = ok
           ? 'Couleurs appliquées.'
           : 'Format invalide : utilise #RRGGBB pour les trois couleurs. '
-              'Aucune couleur n’a été modifiée.';
+                'Aucune couleur n’a été modifiée.';
     });
     if (ok) await ThemeSettings.setMode(ThemeSettings.modeCustom);
   }
 
   Widget _field(String label, TextEditingController controller) => Padding(
-        padding: const EdgeInsets.only(bottom: 10),
-        child: TextField(
-          controller: controller,
-          textCapitalization: TextCapitalization.characters,
-          maxLength: 7,
-          decoration: InputDecoration(
-            labelText: label,
-            hintText: '#RRGGBB',
-            filled: true,
-            fillColor: AppColors.surface(context),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
-          ),
-        ),
-      );
+    padding: const EdgeInsets.only(bottom: 10),
+    child: TextField(
+      controller: controller,
+      textCapitalization: TextCapitalization.characters,
+      maxLength: 7,
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: '#RRGGBB',
+        filled: true,
+        fillColor: AppColors.surface(context),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -2704,11 +2960,13 @@ class _CustomThemeEditorState extends State<_CustomThemeEditor> {
               for (var i = 0; i < _presets.length; i++)
                 Semantics(
                   button: true,
-                  label: 'Palette prédéfinie ${i + 1} : accent '
+                  label:
+                      'Palette prédéfinie ${i + 1} : accent '
                       '${_presets[i].accentHex}, fond ${_presets[i].bgHex}, '
                       'texte ${_presets[i].textHex}',
                   child: Tooltip(
-                    message: 'Accent ${_presets[i].accentHex} · '
+                    message:
+                        'Accent ${_presets[i].accentHex} · '
                         'fond ${_presets[i].bgHex} · texte ${_presets[i].textHex}',
                     child: GestureDetector(
                       onTap: () {
@@ -2761,21 +3019,21 @@ class _Bullet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(Icons.check_circle, color: AppColors.mint(context), size: 16),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                text,
-                style: TextStyle(fontSize: 13, color: AppColors.ink(context)),
-              ),
-            ),
-          ],
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(Icons.check_circle, color: AppColors.mint(context), size: 16),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            text,
+            style: TextStyle(fontSize: 13, color: AppColors.ink(context)),
+          ),
         ),
-      );
+      ],
+    ),
+  );
 }
 
 class _ThemeOption {
@@ -2857,7 +3115,10 @@ class _ThemeModeSelector extends StatelessWidget {
                     ),
                   ),
                   icon: Icon(option.icon, size: 18),
-                  label: Text(option.label, style: const TextStyle(fontSize: 12)),
+                  label: Text(
+                    option.label,
+                    style: const TextStyle(fontSize: 12),
+                  ),
                 ),
               ),
             ),
@@ -2931,9 +3192,7 @@ class _GuidedCleanScreenState extends State<GuidedCleanScreen> {
       _selected
         ..clear()
         ..addAll(
-          _categories
-              .where((c) => _safeIds.contains(c.id))
-              .map((c) => c.id),
+          _categories.where((c) => _safeIds.contains(c.id)).map((c) => c.id),
         );
     });
   }
@@ -3070,10 +3329,7 @@ class _GuidedCleanScreenState extends State<GuidedCleanScreen> {
         ];
 
       case 1:
-        final detected = _categories.fold<int>(
-          0,
-          (sum, c) => sum + c.bytes,
-        );
+        final detected = _categories.fold<int>(0, (sum, c) => sum + c.bytes);
         return [
           if (!_hasAccess)
             SectionCard(
@@ -3092,7 +3348,8 @@ class _GuidedCleanScreenState extends State<GuidedCleanScreen> {
                   AccessibleButton(
                     label: 'AUTORISER L’ACCÈS',
                     icon: Icons.lock_open,
-                    tooltip: 'Demander l’accès aux fichiers publics via Android',
+                    tooltip:
+                        'Demander l’accès aux fichiers publics via Android',
                     onPressed: _requestAccess,
                   ),
                 ],
@@ -3159,7 +3416,8 @@ class _GuidedCleanScreenState extends State<GuidedCleanScreen> {
                   label: 'SÉLECTION SÛRE',
                   icon: Icons.verified_user,
                   filled: false,
-                  tooltip: 'Coche seulement le cache de l’application, les '
+                  tooltip:
+                      'Coche seulement le cache de l’application, les '
                       'miniatures et les caches publics',
                   onPressed: _categories.isEmpty ? null : _selectSafe,
                 ),
@@ -3187,7 +3445,8 @@ class _GuidedCleanScreenState extends State<GuidedCleanScreen> {
                           ? Icons.android
                           : Icons.delete_sweep,
                       title: c.title,
-                      subtitle: '${c.description}\n'
+                      subtitle:
+                          '${c.description}\n'
                           '${c.fileCount} fichiers · ${formatBytes(c.bytes)}',
                     ),
                   ),
@@ -3364,7 +3623,9 @@ class _GuidedCleanScreenState extends State<GuidedCleanScreen> {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  ...result.entries.take(6).map(
+                  ...result.entries
+                      .take(6)
+                      .map(
                         (e) => Padding(
                           padding: const EdgeInsets.only(bottom: 4),
                           child: Text(
@@ -3408,10 +3669,7 @@ class _StepIndicator extends StatelessWidget {
           children: [
             Text(
               label,
-              style: TextStyle(
-                fontSize: 12,
-                color: AppColors.muted(context),
-              ),
+              style: TextStyle(fontSize: 12, color: AppColors.muted(context)),
             ),
             const SizedBox(height: 8),
             LinearProgressIndicator(

@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import 'clean_history.dart';
+import 'compact_mode.dart';
 import 'models.dart';
 
 // Palette claire historique (inchangée).
@@ -217,8 +218,7 @@ class AppColors {
   static bool dark(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark;
 
-  static Color primary(BuildContext context) =>
-      AppPalette.of(context).primary;
+  static Color primary(BuildContext context) => AppPalette.of(context).primary;
 
   static Color gold(BuildContext context) => AppPalette.of(context).gold;
 
@@ -326,15 +326,14 @@ class SectionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final lowInk = AppColors.lowInk(context);
+    final metrics = compactMetrics(CompactModeScope.of(context));
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
       decoration: BoxDecoration(
         color: AppColors.surface(context),
         border: Border.all(
           color: AppColors.outline(context),
-          width: AppColors.highContrast(context)
-              ? 2.5
-              : (lowInk ? 1.5 : 1.0),
+          width: AppColors.highContrast(context) ? 2.5 : (lowInk ? 1.5 : 1.0),
         ),
         borderRadius: BorderRadius.circular(
           AppColors.cornerRadius(context, 20),
@@ -350,19 +349,23 @@ class SectionCard extends StatelessWidget {
               ],
       ),
       child: Padding(
-        padding: padding ?? const EdgeInsets.all(18),
+        padding: padding ?? EdgeInsets.all(metrics.cardPadding),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.all(8),
+                  padding: EdgeInsets.all(metrics.iconBoxPadding),
                   decoration: BoxDecoration(
                     color: AppColors.backgroundDeep(context),
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: Icon(icon, color: AppColors.primary(context), size: 20),
+                  child: Icon(
+                    icon,
+                    color: AppColors.primary(context),
+                    size: metrics.iconSize,
+                  ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -370,14 +373,14 @@ class SectionCard extends StatelessWidget {
                     title,
                     style: TextStyle(
                       color: AppColors.ink(context),
-                      fontSize: 16,
+                      fontSize: metrics.titleFontSize,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 14),
+            SizedBox(height: metrics.cardGap),
             child,
           ],
         ),
@@ -546,7 +549,8 @@ class FreedBars extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final total = values.fold<double>(0, (sum, value) => sum + value);
-    final label = 'Historique des nettoyages : ${values.length} nettoyage(s), '
+    final label =
+        'Historique des nettoyages : ${values.length} nettoyage(s), '
         '${formatBytes(total.round())} libérés au total';
     return Semantics(
       label: label,
@@ -587,7 +591,8 @@ class DailyFreedBars extends StatelessWidget {
     final active = days.where((d) => !d.isEmpty).length;
     final cleanings = days.fold<int>(0, (sum, d) => sum + d.cleanCount);
     final total = days.fold<int>(0, (sum, d) => sum + d.freedBytes);
-    final label = '30 derniers jours : $active jour(s) avec nettoyage, '
+    final label =
+        '30 derniers jours : $active jour(s) avec nettoyage, '
         '$cleanings nettoyage(s), ${formatBytes(total)} libérés au total';
     return Semantics(
       label: label,
@@ -613,11 +618,17 @@ class DailyFreedBars extends StatelessWidget {
               children: [
                 Text(
                   'J-29',
-                  style: TextStyle(fontSize: 10, color: AppColors.muted(context)),
+                  style: TextStyle(
+                    fontSize: 10,
+                    color: AppColors.muted(context),
+                  ),
                 ),
                 Text(
                   'Aujourd’hui',
-                  style: TextStyle(fontSize: 10, color: AppColors.muted(context)),
+                  style: TextStyle(
+                    fontSize: 10,
+                    color: AppColors.muted(context),
+                  ),
                 ),
               ],
             ),
@@ -648,7 +659,8 @@ class HourlyFreedBars extends StatelessWidget {
     final active = hours.where((h) => !h.isEmpty).length;
     final cleanings = hours.fold<int>(0, (sum, h) => sum + h.cleanCount);
     final total = hours.fold<int>(0, (sum, h) => sum + h.freedBytes);
-    final label = '24 heures : $active heure(s) avec nettoyage, '
+    final label =
+        '24 heures : $active heure(s) avec nettoyage, '
         '$cleanings nettoyage(s), ${formatBytes(total)} libérés au total';
     return Semantics(
       label: label,
@@ -674,15 +686,24 @@ class HourlyFreedBars extends StatelessWidget {
               children: [
                 Text(
                   '00 h',
-                  style: TextStyle(fontSize: 10, color: AppColors.muted(context)),
+                  style: TextStyle(
+                    fontSize: 10,
+                    color: AppColors.muted(context),
+                  ),
                 ),
                 Text(
                   '12 h',
-                  style: TextStyle(fontSize: 10, color: AppColors.muted(context)),
+                  style: TextStyle(
+                    fontSize: 10,
+                    color: AppColors.muted(context),
+                  ),
                 ),
                 Text(
                   '23 h',
-                  style: TextStyle(fontSize: 10, color: AppColors.muted(context)),
+                  style: TextStyle(
+                    fontSize: 10,
+                    color: AppColors.muted(context),
+                  ),
                 ),
               ],
             ),
@@ -711,8 +732,10 @@ class _FreedBarsPainter extends CustomPainter {
     if (maxValue <= 0) return;
 
     const gap = 6.0;
-    final barWidth =
-        max(2.0, (size.width - gap * (values.length - 1)) / values.length);
+    final barWidth = max(
+      2.0,
+      (size.width - gap * (values.length - 1)) / values.length,
+    );
     final baseline = size.height;
     canvas.drawLine(
       Offset(0, baseline - 0.5),
@@ -762,7 +785,10 @@ class _SparkPainter extends CustomPainter {
     final step = size.width / max(values.length - 1, 1);
     final points = <Offset>[
       for (var i = 0; i < values.length; i++)
-        Offset(i * step, size.height - (values[i] / maxValue) * size.height * 0.9),
+        Offset(
+          i * step,
+          size.height - (values[i] / maxValue) * size.height * 0.9,
+        ),
     ];
     if (!lowInk) {
       final fill = Path()
@@ -774,10 +800,7 @@ class _SparkPainter extends CustomPainter {
       fill
         ..lineTo(size.width, size.height)
         ..close();
-      canvas.drawPath(
-        fill,
-        Paint()..color = color.withAlpha(40),
-      );
+      canvas.drawPath(fill, Paint()..color = color.withAlpha(40));
     }
     final line = Path()..moveTo(points.first.dx, points.first.dy);
     for (final p in points.skip(1)) {

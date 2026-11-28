@@ -85,7 +85,7 @@ Chaque élément livré doit être mesurable réellement et journalisé.
 - `releases/latest` pointe donc toujours sur la version stable courante.
 - Le comparateur de versions (`models.dart` et `updater.py`) reste compatible bêta pour
   l'historique, mais aucune nouvelle bêta ne sera publiée.
-- Version courante : **3.16.0 stable** (identité The Golden Clean, icône dorée, splash
+- Version courante : **3.17.0 stable** (identité The Golden Clean, icône dorée, splash
   screen natif Android + Flutter, thème or/clair premium **et thème sombre doré
   persisté**, notification à deux actions GitHub / Télécharger, APK enregistré dans
   `Téléchargements/The Golden Clean`, dialogue de mise à jour lisible, confirmation
@@ -134,6 +134,22 @@ Chaque élément livré doit être mesurable réellement et journalisé.
       exclusions statiques/dynamiques vérifiées aussi côté natif.
 - [x] Historique des permissions, mode dyslexie, comparateur de versions et sons
       système désactivables, tous locaux et sans télémétrie.
+
+## Phase 12 — v3.17.0 (livrée, stable)
+- [x] Suggestions contextuelles issues du scan réel, de l'historique horaire,
+      de l'espace libre StatFs et des favoris ; sélection explicite, jamais
+      d'action automatique ni de chiffre inventé.
+- [x] Mode compact persistant, densité réduite et cibles 48 dp conservées,
+      sans décalage au démarrage, compatible 4 thèmes / contraste / RTL /
+      dyslexie.
+- [x] Étiquettes et couleurs `#RRGGBB` locales, intégrées à l'export/import
+      signé des réglages, identifiants natifs inchangés.
+- [x] Commandes vocales ponctuelles via `RecognizerIntent` (canal
+      `com.youssef.tuto14/voice`), parseur FR et confirmation explicite ;
+      aucun audio envoyé, aucune permission micro ajoutée, zéro télémétrie.
+- [x] Assistant de mise à jour stable : deux releases réelles, taille,
+      SHA-256, empreinte GPG et état vide hors réseau ; pas de vérification
+      OpenPGP automatique.
 
 ## Phase 8 — Finition v3.7.0 (livrée)
 - [x] Thème sombre doré sélectionnable dans À propos, persisté via `shared_preferences`

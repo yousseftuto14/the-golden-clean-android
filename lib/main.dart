@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'clean_history.dart';
+import 'compact_mode.dart';
 import 'config.dart';
+import 'custom_labels.dart';
 import 'dashboard_order.dart';
 import 'dyslexia.dart';
 import 'error_boundary.dart';
@@ -24,6 +26,7 @@ import 'theme.dart';
 import 'tools_screen.dart';
 import 'ui_kit.dart';
 import 'update_dialog.dart';
+import 'voice_commands.dart';
 import 'widgets.dart';
 
 Future<void> main() async {
@@ -36,8 +39,11 @@ Future<void> main() async {
   await LanguageSettings.load();
   await TextScaleSettings.load();
   await KioskSettings.load();
+  await CompactModeSettings.load();
+  await CustomLabels.load();
   // Nouveaux réglages chargés AVANT le premier frame : ni l'ordre des cartes,
-  // ni le minuteur ne peuvent provoquer un décalage après le démarrage.
+  // ni le minuteur ni la densité ne peuvent provoquer un décalage après le
+  // démarrage.
   await DashboardOrderSettings.load();
   await SessionTimerService.load();
   await PhotoBackgroundSettings.load();
@@ -50,10 +56,11 @@ Future<void> main() async {
   // Aucune erreur de build ne doit laisser un écran blanc : la vue de secours
   // affiche le détail lisible tandis que les logs conservent la stacktrace.
   ErrorWidget.builder = (details) => ErrorFallbackView(
-        message: 'Une partie de l’interface a rencontré une erreur. '
-            'Aucune action n’a été effectuée automatiquement.',
-        detail: details.exceptionAsString(),
-      );
+    message:
+        'Une partie de l’interface a rencontré une erreur. '
+        'Aucune action n’a été effectuée automatiquement.',
+    detail: details.exceptionAsString(),
+  );
   runApp(const TheGoldenCleanApp());
 }
 
@@ -64,68 +71,98 @@ class TheGoldenCleanApp extends StatelessWidget {
   Widget build(BuildContext context) {
     // La bascule de thème est appliquée au MaterialApp sans reconstruire
     // la navigation : le splash et les dialogues restent inchangés.
-    return ValueListenableBuilder<int>(
-      valueListenable: ThemeSettings.mode,
-      builder: (context, mode, _) => ValueListenableBuilder<CustomThemeColors>(
-        valueListenable: CustomThemeSettings.colors,
-        builder: (context, customColors, _) => ValueListenableBuilder<bool>(
-          valueListenable: LowInkSettings.enabled,
-          builder: (context, lowInk, _) => ValueListenableBuilder<bool>(
-            valueListenable: HighContrastSettings.enabled,
-            builder: (context, highContrast, _) => ValueListenableBuilder<double>(
-              valueListenable: TextScaleSettings.scale,
-              builder: (context, scale, _) => ValueListenableBuilder<String>(
-                valueListenable: LanguageSettings.code,
-                builder: (context, language, _) => ValueListenableBuilder<bool>(
-                  valueListenable: DyslexiaSettings.enabled,
-                  builder: (context, dyslexia, _) {
-                    // Les quatre thèmes restent intacts ; le contraste élevé et
-                    // le mode faible encre ne surchargent que la couche visuelle.
-                    final baseDark = mode == ThemeSettings.modeCustom
-                        ? buildCustomTheme()
-                        : (mode == ThemeSettings.modeNightBlue
-                            ? buildNightTheme()
-                            : buildDarkTheme());
-                    return MaterialApp(
-                      debugShowCheckedModeBanner: false,
-                      title: AppConfig.appName,
-                      theme: DyslexiaSettings.apply(
-                        applyHighContrast(
-                          applyLowInk(buildLightTheme(), lowInk),
-                          highContrast,
+    return ValueListenableBuilder<bool>(
+      valueListenable: CompactModeSettings.enabled,
+      builder: (context, compact, _) => ValueListenableBuilder<int>(
+        valueListenable: ThemeSettings.mode,
+        builder: (context, mode, _) => ValueListenableBuilder<CustomThemeColors>(
+          valueListenable: CustomThemeSettings.colors,
+          builder: (context, customColors, _) => ValueListenableBuilder<bool>(
+            valueListenable: LowInkSettings.enabled,
+            builder: (context, lowInk, _) => ValueListenableBuilder<bool>(
+              valueListenable: HighContrastSettings.enabled,
+              builder: (context, highContrast, _) =>
+                  ValueListenableBuilder<double>(
+                    valueListenable: TextScaleSettings.scale,
+                    builder: (context, scale, _) =>
+                        ValueListenableBuilder<String>(
+                          valueListenable: LanguageSettings.code,
+                          builder: (context, language, _) =>
+                              ValueListenableBuilder<bool>(
+                                valueListenable: DyslexiaSettings.enabled,
+                                builder: (context, dyslexia, _) {
+                                  // Les quatre thèmes restent intacts ; le contraste élevé et
+                                  // le mode faible encre ne surchargent que la couche visuelle.
+                                  final baseDark =
+                                      mode == ThemeSettings.modeCustom
+                                      ? buildCustomTheme()
+                                      : (mode == ThemeSettings.modeNightBlue
+                                            ? buildNightTheme()
+                                            : buildDarkTheme());
+                                  return MaterialApp(
+                                    debugShowCheckedModeBanner: false,
+                                    title: AppConfig.appName,
+                                    theme: applyCompactDensity(
+                                      DyslexiaSettings.apply(
+                                        applyHighContrast(
+                                          applyLowInk(
+                                            buildLightTheme(),
+                                            lowInk,
+                                          ),
+                                          highContrast,
+                                        ),
+                                        dyslexia,
+                                      ),
+                                      compact,
+                                    ),
+                                    darkTheme: applyCompactDensity(
+                                      DyslexiaSettings.apply(
+                                        applyHighContrast(
+                                          applyLowInk(baseDark, lowInk),
+                                          highContrast,
+                                        ),
+                                        dyslexia,
+                                      ),
+                                      compact,
+                                    ),
+                                    themeMode: mode == ThemeSettings.modeLight
+                                        ? ThemeMode.light
+                                        : ThemeMode.dark,
+                                    // RTL complet quand l'arabe est choisi. Aucun identifiant
+                                    // technique ni canal n'est modifié par ce réglage.
+                                    builder: (context, child) =>
+                                        CompactModeScope(
+                                          compact: compact,
+                                          child: Directionality(
+                                            textDirection:
+                                                language ==
+                                                    LanguageSettings.arabic
+                                                ? TextDirection.rtl
+                                                : TextDirection.ltr,
+                                            child: MediaQuery(
+                                              data: MediaQuery.of(context)
+                                                  .copyWith(
+                                                    textScaler:
+                                                        TextScaler.linear(
+                                                          scale,
+                                                        ),
+                                                  ),
+                                              child: PhotoBackgroundLayer(
+                                                child:
+                                                    child ??
+                                                    const SizedBox.shrink(),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    home: const GoldenSplashScreen(
+                                      child: MainShell(),
+                                    ),
+                                  );
+                                },
+                              ),
                         ),
-                        dyslexia,
-                      ),
-                      darkTheme: DyslexiaSettings.apply(
-                        applyHighContrast(
-                          applyLowInk(baseDark, lowInk),
-                          highContrast,
-                        ),
-                        dyslexia,
-                      ),
-                      themeMode: mode == ThemeSettings.modeLight
-                          ? ThemeMode.light
-                          : ThemeMode.dark,
-                      // RTL complet quand l'arabe est choisi. Aucun identifiant
-                      // technique ni canal n'est modifié par ce réglage.
-                      builder: (context, child) => Directionality(
-                        textDirection: language == LanguageSettings.arabic
-                            ? TextDirection.rtl
-                            : TextDirection.ltr,
-                        child: MediaQuery(
-                          data: MediaQuery.of(context).copyWith(
-                            textScaler: TextScaler.linear(scale),
-                          ),
-                          child: PhotoBackgroundLayer(
-                            child: child ?? const SizedBox.shrink(),
-                          ),
-                        ),
-                      ),
-                      home: const GoldenSplashScreen(child: MainShell()),
-                    );
-                  },
-                ),
-              ),
+                  ),
             ),
           ),
         ),
@@ -175,7 +212,9 @@ class _MainShellState extends State<MainShell> {
   /// suppression : la demande est consommée une seule fois.
   void _onTabRequested() {
     final index = requestedTabIndex.value;
-    if (index == null || index < 0 || index >= _pages.length || !mounted) return;
+    if (index == null || index < 0 || index >= _pages.length || !mounted) {
+      return;
+    }
     requestedTabIndex.value = null;
     setState(() => _index = index);
   }
@@ -204,9 +243,11 @@ class _MainShellState extends State<MainShell> {
       builder: (ctx) => AlertDialog(
         title: Text(tr('Quitter le mode kiosque ?')),
         content: Text(
-          tr('Les barres Android et la navigation de l’application '
-             'réapparaîtront. Le nettoyage et la surveillance ne sont jamais '
-             'arrêtés.'),
+          tr(
+            'Les barres Android et la navigation de l’application '
+            'réapparaîtront. Le nettoyage et la surveillance ne sont jamais '
+            'arrêtés.',
+          ),
         ),
         actions: [
           TextButton(
@@ -231,9 +272,7 @@ class _MainShellState extends State<MainShell> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => const HibernationScreen(),
-        ),
+        MaterialPageRoute<void>(builder: (_) => const HibernationScreen()),
       );
     });
   }
@@ -300,6 +339,20 @@ class _MainShellState extends State<MainShell> {
                 title: const GlobalSearchField(),
                 actions: [
                   AccessibleIconButton(
+                    icon: Icons.mic_none,
+                    label: tr('Commandes vocales'),
+                    tooltip: 'Ouvrir les commandes vocales (écoute ponctuelle)',
+                    onPressed: () {
+                      HapticSettings.tap();
+                      Navigator.of(context).push<void>(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const VoiceCommandScreen(),
+                        ),
+                      );
+                    },
+                    color: const Color(0xFFFFF9E6),
+                  ),
+                  AccessibleIconButton(
                     icon: Icons.info,
                     label: tr('À propos et mises à jour'),
                     onPressed: () => setState(() => _index = 6),
@@ -334,7 +387,9 @@ class _MainShellState extends State<MainShell> {
                         icon: Icons.exit_to_app,
                         filled: false,
                         onPressed: _confirmExitKiosk,
-                        tooltip: tr('Demander confirmation puis quitter le mode kiosque'),
+                        tooltip: tr(
+                          'Demander confirmation puis quitter le mode kiosque',
+                        ),
                       ),
                     ],
                   ),

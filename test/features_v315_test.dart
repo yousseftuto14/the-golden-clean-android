@@ -11,7 +11,7 @@ void main() {
 
   group('version courante et signature GPG', () {
     test('valeurs réelles fournies, aucune chaîne « non configurée »', () {
-      expect(AppConfig.version, '3.16.0');
+      expect(AppConfig.version, '3.17.0');
       expect(
         AppConfig.gpgFingerprint,
         'DE5E0B8823480D26ED4573B877432C7527C78345',
@@ -38,9 +38,7 @@ void main() {
   group('historique des versions', () {
     test('version extraite uniquement d’un nom de fichier', () {
       expect(
-        VersionHistoryService.versionFromFileName(
-          'TheGoldenClean-3.15.0.apk',
-        ),
+        VersionHistoryService.versionFromFileName('TheGoldenClean-3.15.0.apk'),
         '3.15.0',
       );
       expect(
@@ -48,9 +46,7 @@ void main() {
         isNull,
       );
       expect(
-        VersionHistoryService.versionFromFileName(
-          '../../3.15.0/evil.apk',
-        ),
+        VersionHistoryService.versionFromFileName('../../3.15.0/evil.apk'),
         '3.15.0',
       );
     });
@@ -69,36 +65,43 @@ void main() {
       expect(entry.hasFile, isFalse);
     });
 
-    test('trace SharedPreferences corrompue ignorée, valide conservée', () async {
-      SharedPreferences.setMockInitialValues(<String, Object>{
-        DownloadRecordStore.prefKey: '[{"path":""},{"path":"/tmp/a.apk",'
-            '"version":"3.14.0","bytes":12,"sha256":"abc",'
-            '"downloadedAt":"2026-11-28T10:00:00.000Z"},'
-            '"texte-invalide"]',
-      });
-      final records = await DownloadRecordStore.load();
-      expect(records.length, 1);
-      expect(records.single.version, '3.14.0');
-      expect(records.single.bytes, 12);
+    test(
+      'trace SharedPreferences corrompue ignorée, valide conservée',
+      () async {
+        SharedPreferences.setMockInitialValues(<String, Object>{
+          DownloadRecordStore.prefKey:
+              '[{"path":""},{"path":"/tmp/a.apk",'
+              '"version":"3.14.0","bytes":12,"sha256":"abc",'
+              '"downloadedAt":"2026-11-28T10:00:00.000Z"},'
+              '"texte-invalide"]',
+        });
+        final records = await DownloadRecordStore.load();
+        expect(records.length, 1);
+        expect(records.single.version, '3.14.0');
+        expect(records.single.bytes, 12);
 
-      await DownloadRecordStore.record(
-        DownloadRecord(
-          path: '/tmp/b.apk',
-          version: '3.15.0',
-          bytes: 20,
-          sha256: 'def',
-          downloadedAt: DateTime(2026, 11, 28, 11),
-        ),
-      );
-      final after = await DownloadRecordStore.load();
-      expect(after.length, 2);
-      expect(after.first.version, '3.15.0');
-    });
+        await DownloadRecordStore.record(
+          DownloadRecord(
+            path: '/tmp/b.apk',
+            version: '3.15.0',
+            bytes: 20,
+            sha256: 'def',
+            downloadedAt: DateTime(2026, 11, 28, 11),
+          ),
+        );
+        final after = await DownloadRecordStore.load();
+        expect(after.length, 2);
+        expect(after.first.version, '3.15.0');
+      },
+    );
   });
 
   group('thème photo sans dépendance', () {
     test('seules les Uri et chemins locaux sont acceptés', () {
-      expect(PhotoBackgroundSettings.isValid('/storage/emulated/0/DCIM/a.jpg'), isTrue);
+      expect(
+        PhotoBackgroundSettings.isValid('/storage/emulated/0/DCIM/a.jpg'),
+        isTrue,
+      );
       expect(PhotoBackgroundSettings.isValid('file:///storage/a.jpg'), isTrue);
       expect(PhotoBackgroundSettings.isValid('content://media/123'), isTrue);
       expect(PhotoBackgroundSettings.isValid('https://exemple/a.jpg'), isFalse);
