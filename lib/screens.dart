@@ -14,6 +14,7 @@ import 'models.dart';
 import 'permissions.dart';
 import 'services.dart';
 import 'session_timer.dart';
+import 'settings_history_screen.dart';
 import 'state.dart';
 import 'theme.dart';
 import 'ui_kit.dart';
@@ -902,6 +903,11 @@ class _CleaningScreenState extends State<CleaningScreen> {
               final total30 = days.fold<int>(0, (sum, d) => sum + d.freedBytes);
               final cleans30 = days.fold<int>(0, (sum, d) => sum + d.cleanCount);
               final activeDays = days.where((d) => !d.isEmpty).length;
+              final hours = cleanHistory.hourlyDistribution();
+              final hourlyCleans =
+                  hours.fold<int>(0, (sum, h) => sum + h.cleanCount);
+              final hourlyTotal =
+                  hours.fold<int>(0, (sum, h) => sum + h.freedBytes);
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -980,6 +986,46 @@ class _CleaningScreenState extends State<CleaningScreen> {
                               DailyFreedBars(
                                 days: days,
                                 color: AppColors.mint(context),
+                              ),
+                            ],
+                          ),
+                  ),
+                  SectionCard(
+                    title: tr('Statistiques par heure'),
+                    icon: Icons.schedule,
+                    child: hourlyCleans == 0
+                        ? Text(
+                            tr('Aucun nettoyage pour le moment'),
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: AppColors.muted(context),
+                            ),
+                          )
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '$hourlyCleans nettoyage(s) sur '
+                                '${hours.where((h) => !h.isEmpty).length} '
+                                'plage(s) horaire(s) active(s)',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: AppColors.ink(context),
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'Total réel libéré : ${formatBytes(hourlyTotal)}',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.mint(context),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              HourlyFreedBars(
+                                hours: hours,
+                                color: AppColors.sky(context),
                               ),
                             ],
                           ),
@@ -1934,6 +1980,20 @@ class _AboutScreenState extends State<AboutScreen> {
                     filled: false,
                     tooltip: 'Choisir un fichier JSON puis confirmer avant écrasement',
                     onPressed: _importSettings,
+                  ),
+                  AccessibleButton(
+                    label: tr('HISTORIQUE DES RÉGLAGES'),
+                    icon: Icons.history,
+                    filled: false,
+                    tooltip: tr('Consulter et exporter les changements enregistrés'),
+                    onPressed: () {
+                      HapticSettings.tap();
+                      Navigator.of(context).push<void>(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const SettingsHistoryScreen(),
+                        ),
+                      );
+                    },
                   ),
                 ],
               ),

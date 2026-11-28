@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'settings_history.dart';
 import 'widgets.dart';
 
 /// Quatre thèmes persistés localement : clair (défaut), or/sombre, bleu nuit
@@ -58,7 +59,14 @@ class ThemeSettings {
     mode.value = value;
     try {
       final prefs = await SharedPreferences.getInstance();
+      final old = prefs.getInt(prefKey);
       await prefs.setInt(prefKey, value);
+      await settingsHistory.record(
+        key: prefKey,
+        oldValue: old,
+        newValue: value,
+        source: 'apparence',
+      );
     } catch (e) {
       debugPrint('ThemeSettings.setMode: $e');
     }
@@ -159,7 +167,14 @@ class CustomThemeSettings {
     try {
       final prefs = await SharedPreferences.getInstance();
       for (final entry in next.toPrefs().entries) {
+        final old = prefs.getString(entry.key);
         await prefs.setString(entry.key, entry.value);
+        await settingsHistory.record(
+          key: entry.key,
+          oldValue: old,
+          newValue: entry.value,
+          source: 'couleurs personnalisées',
+        );
       }
     } catch (e) {
       debugPrint('CustomThemeSettings.apply: $e');
@@ -196,7 +211,14 @@ class TextScaleSettings {
     scale.value = value;
     try {
       final prefs = await SharedPreferences.getInstance();
+      final old = prefs.getDouble(prefKey);
       await prefs.setDouble(prefKey, value);
+      await settingsHistory.record(
+        key: prefKey,
+        oldValue: old,
+        newValue: value,
+        source: 'taille du texte',
+      );
     } catch (e) {
       debugPrint('TextScaleSettings.set: $e');
     }
@@ -238,7 +260,14 @@ class KioskSettings {
     enabled.value = value;
     try {
       final prefs = await SharedPreferences.getInstance();
+      final old = prefs.getBool(prefKey);
       await prefs.setBool(prefKey, value);
+      await settingsHistory.record(
+        key: prefKey,
+        oldValue: old,
+        newValue: value,
+        source: 'mode kiosque',
+      );
     } catch (e) {
       debugPrint('KioskSettings.setEnabled: $e');
     }
@@ -269,7 +298,14 @@ class LowInkSettings {
     enabled.value = value;
     try {
       final prefs = await SharedPreferences.getInstance();
+      final old = prefs.getBool(prefKey);
       await prefs.setBool(prefKey, value);
+      await settingsHistory.record(
+        key: prefKey,
+        oldValue: old,
+        newValue: value,
+        source: 'faible encre',
+      );
     } catch (e) {
       debugPrint('LowInkSettings.setEnabled: $e');
     }
@@ -300,7 +336,14 @@ class HighContrastSettings {
     enabled.value = value;
     try {
       final prefs = await SharedPreferences.getInstance();
+      final old = prefs.getBool(prefKey);
       await prefs.setBool(prefKey, value);
+      await settingsHistory.record(
+        key: prefKey,
+        oldValue: old,
+        newValue: value,
+        source: 'contraste élevé',
+      );
     } catch (e) {
       debugPrint('HighContrastSettings.setEnabled: $e');
     }

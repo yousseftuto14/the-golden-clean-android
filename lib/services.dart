@@ -12,6 +12,7 @@ import 'clean_profiles.dart';
 import 'config.dart';
 import 'i18n.dart';
 import 'models.dart';
+import 'settings_history.dart';
 import 'theme.dart';
 import 'ui_kit.dart';
 
@@ -471,6 +472,42 @@ class StatsService {
       return list;
     } on PlatformException catch (e) {
       throw FormatException(e.message ?? 'Lecture de la quarantaine impossible.');
+    }
+  }
+
+  /// Contenu réel de la corbeille applicative (quarantaine locale).
+  static Future<List<TrashItem>> getTrashItems() async {
+    try {
+      final list = await _channel
+              .invokeListMethod<dynamic>('listTrash')
+              .timeout(const Duration(seconds: 20)) ??
+          [];
+      return list
+          .whereType<Map<dynamic, dynamic>>()
+          .map(TrashItem.fromMap)
+          .toList(growable: false);
+    } on PlatformException catch (e) {
+      throw FormatException(e.message ?? 'Lecture de la corbeille impossible.');
+    } catch (e) {
+      debugPrint('getTrashItems: $e');
+      throw FormatException('Lecture de la corbeille impossible : $e');
+    }
+  }
+
+  /// Vide UNIQUEMENT les fichiers de filesDir/quarantine, jamais un document SAF.
+  static Future<TrashEmptyResult> emptyTrash() async {
+    try {
+      final map = _stringMap(
+        await _channel
+            .invokeMapMethod<dynamic, dynamic>('emptyTrash')
+            .timeout(const Duration(seconds: 20)),
+      );
+      return TrashEmptyResult.fromMap(map);
+    } on PlatformException catch (e) {
+      throw FormatException(e.message ?? 'Vidage de la corbeille impossible.');
+    } catch (e) {
+      debugPrint('emptyTrash: $e');
+      throw FormatException('Vidage de la corbeille impossible : $e');
     }
   }
 
@@ -1072,6 +1109,7 @@ class SettingsService {
       final prefs = await SharedPreferences.getInstance();
       for (final entry in plan.toApply.entries) {
         final value = entry.value;
+        final old = prefs.get(entry.key);
         if (value is bool) {
           await prefs.setBool(entry.key, value);
         } else if (value is int) {
@@ -1081,6 +1119,12 @@ class SettingsService {
         } else if (value is String) {
           await prefs.setString(entry.key, value);
         }
+        await settingsHistory.record(
+          key: entry.key,
+          oldValue: old,
+          newValue: value,
+          source: 'import de réglages',
+        );
       }
 
       final theme = plan.toApply[prefThemeMode];

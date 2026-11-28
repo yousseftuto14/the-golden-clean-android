@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'settings_history.dart';
+
 /// Langue de l'interface. Le français reste le défaut absolu ; l'arabe est
 /// une bascule locale, persistée, sans aucun service en ligne ni dépendance
 /// de traduction externe. Aucun identifiant technique ni canal n'est touché.
@@ -32,7 +34,14 @@ class LanguageSettings {
     code.value = next;
     try {
       final prefs = await SharedPreferences.getInstance();
+      final old = prefs.getString(prefKey);
       await prefs.setString(prefKey, next);
+      await settingsHistory.record(
+        key: prefKey,
+        oldValue: old,
+        newValue: next,
+        source: 'langue',
+      );
     } catch (e) {
       debugPrint('LanguageSettings.set: $e');
     }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'settings_history.dart';
 import 'widgets.dart';
 
 /// Taille minimale obligatoire pour toute cible tactile (Android / accessibilité).
@@ -21,7 +22,15 @@ class HapticSettings {
   static Future<void> setEnabled(bool value) async {
     enabled.value = value;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('haptic_enabled', value);
+    const key = 'haptic_enabled';
+    final old = prefs.getBool(key);
+    await prefs.setBool(key, value);
+    await settingsHistory.record(
+      key: key,
+      oldValue: old,
+      newValue: value,
+      source: 'retour haptique',
+    );
   }
 
   static void tap() {

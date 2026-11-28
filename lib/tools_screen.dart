@@ -5,12 +5,15 @@ import 'package:flutter/material.dart';
 import 'benchmark.dart';
 import 'folder_compare.dart';
 import 'fuzzy_duplicates.dart';
+import 'heatmap.dart';
 import 'hibernation.dart';
 import 'i18n.dart';
 import 'lan_sync.dart';
 import 'models.dart';
 import 'removable.dart';
 import 'services.dart';
+import 'trash.dart';
+import 'tree_browser_screen.dart';
 import 'ui_kit.dart';
 import 'widgets.dart';
 
@@ -845,6 +848,52 @@ class _ToolsScreenState extends State<ToolsScreen> {
             ],
           ),
         ),
+        SectionCard(
+          title: tr('Arborescence SAF et carte thermique'),
+          icon: Icons.account_tree,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Navigation dossier par dossier avec tailles réelles, '
+                'mesure hors thread UI avec progression et annulation. '
+                'Aucune suppression directe : seule la mise en quarantaine '
+                'par déplacement est possible après confirmation.',
+                style: TextStyle(fontSize: 12),
+              ),
+              const SizedBox(height: 10),
+              AccessibleButton(
+                label: tr('OUVRIR L’ARBORESCENCE'),
+                icon: Icons.account_tree,
+                filled: false,
+                tooltip: tr('Explorer un dossier choisi avec SAF'),
+                onPressed: () {
+                  HapticSettings.tap();
+                  Navigator.of(context).push<void>(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const TreeBrowserScreen(),
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 8),
+              AccessibleButton(
+                label: tr('OUVRIR LA CARTE THERMIQUE'),
+                icon: Icons.grid_on,
+                filled: false,
+                tooltip: tr('Voir les dossiers réellement les plus lourds'),
+                onPressed: () {
+                  HapticSettings.tap();
+                  Navigator.of(context).push<void>(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const HeatmapScreen(),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
         if (!_hasStorageAccess)
           SectionCard(
             title: 'Autorisation « Tous les fichiers » manquante',
@@ -1223,30 +1272,63 @@ class _ToolsScreenState extends State<ToolsScreen> {
           ),
         ),
         SectionCard(
-          title: 'Quarantaine',
+          title: 'Corbeille / quarantaine',
           icon: Icons.restore,
-          child: _quarantine.isEmpty
-              ? Text(
-                  'Aucun fichier en quarantaine.',
-                  style: TextStyle(fontSize: 12, color: AppColors.muted(context)),
-                )
-              : Column(
-                  children: _quarantine
-                      .map(
-                        (name) => ListTile(
-                          leading: Icon(
-                            Icons.inventory_2,
-                            color: AppColors.primary(context),
-                          ),
-                          title: Text(name, style: const TextStyle(fontSize: 12)),
-                          trailing: TextButton(
-                            onPressed: () => _restore(name),
-                            child: Text('Restaurer'),
-                          ),
-                        ),
-                      )
-                      .toList(),
-                ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Android n’a pas de corbeille globale. Cette corbeille liste '
+                'les fichiers réellement conservés dans la quarantaine locale '
+                'de l’application.',
+                style: TextStyle(fontSize: 12, color: AppColors.muted(context)),
+              ),
+              const SizedBox(height: 10),
+              AccessibleButton(
+                label: tr('OUVRIR LA CORBEILLE'),
+                icon: Icons.delete_sweep,
+                filled: false,
+                tooltip: tr('Lister, restaurer ou vider la quarantaine locale'),
+                onPressed: () {
+                  HapticSettings.tap();
+                  Navigator.of(context).push<void>(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const TrashScreen(),
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 10),
+              _quarantine.isEmpty
+                  ? Text(
+                      'Aucun fichier en quarantaine.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppColors.muted(context),
+                      ),
+                    )
+                  : Column(
+                      children: _quarantine
+                          .map(
+                            (name) => ListTile(
+                              leading: Icon(
+                                Icons.inventory_2,
+                                color: AppColors.primary(context),
+                              ),
+                              title: Text(
+                                name,
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                              trailing: TextButton(
+                                onPressed: () => _restore(name),
+                                child: Text('Restaurer'),
+                              ),
+                            ),
+                          )
+                          .toList(),
+                    ),
+            ],
+          ),
         ),
         SectionCard(
           title: 'Synchronisation locale (LAN)',

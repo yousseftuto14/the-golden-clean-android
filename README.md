@@ -1,4 +1,4 @@
-# The Golden Clean — Android natif (Flutter) v3.13.0
+# The Golden Clean — Android natif (Flutter) v3.14.0
 
 Application Android native Flutter, **The Golden Clean** — développée par Youssef.
 
@@ -37,6 +37,10 @@ Limite honnête : sans root, Android interdit la suppression des caches système
 pas de fermeture des processus d'autres apps, pas d'installation silencieuse
 d'APK, pas de télémétrie. La quarantaine déplace les fichiers choisis dans le
 stockage interne de l'app (`filesDir/quarantine`) et permet de les restaurer.
+Android n'ayant **pas de corbeille globale**, l'écran « Corbeille » liste les
+éléments réels de cette quarantaine applicative : restauration et vidage après
+confirmation explicite. Les fichiers SAF supprimés définitivement dépendent du
+fournisseur (Google Files, fabricant…) : l'application ne promet pas leur retour.
 
 ## Outils avancés
 - Doublons détectés par taille puis SHA-256.
@@ -45,6 +49,15 @@ stockage interne de l'app (`filesDir/quarantine`) et permet de les restaurer.
 - Whitelist persistante et restauration depuis la quarantaine.
 - Export du journal en TXT, JSON et CSV dans `Téléchargements/The Golden Clean`.
 - Historique des versions installées affiché dans À propos.
+- Arborescence SAF en navigation différée : tailles réelles à la demande,
+  progression/annulation, whitelist, quarantaine par déplacement réversible —
+  jamais de suppression directe depuis l'arborescence.
+- Carte thermique des dossiers les plus lourds dessinée en Dart (`CustomPainter`),
+  alimentée par des tailles réelles calculées dans le plugin hors UI ; aucune
+  suppression depuis la carte.
+- Historique des réglages horodaté (clé, ancienne valeur, nouvelle valeur, source),
+  consultable et exportable en TXT/JSON/CSV dans `Téléchargements/The Golden Clean`.
+- Distribution horaire réelle des nettoyages (24 plages) dans l'onglet Nettoyage.
 
 ## Mises à jour stables et sûres
 - Vérification de `https://api.github.com/repos/yousseftuto14/the-golden-clean-android/releases/latest` au lancement.

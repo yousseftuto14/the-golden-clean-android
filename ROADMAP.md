@@ -85,13 +85,28 @@ Chaque élément livré doit être mesurable réellement et journalisé.
 - `releases/latest` pointe donc toujours sur la version stable courante.
 - Le comparateur de versions (`models.dart` et `updater.py`) reste compatible bêta pour
   l'historique, mais aucune nouvelle bêta ne sera publiée.
-- Version courante : **3.13.0 stable** (identité The Golden Clean, icône dorée, splash
+- Version courante : **3.14.0 stable** (identité The Golden Clean, icône dorée, splash
   screen natif Android + Flutter, thème or/clair premium **et thème sombre doré
   persisté**, notification à deux actions GitHub / Télécharger, APK enregistré dans
   `Téléchargements/The Golden Clean`, dialogue de mise à jour lisible, confirmation
   d'installation séparée, outils doublons / gros fichiers / quarantaine / whitelist /
   export, 7 catégories, historique des versions, **graphique de l'espace réellement
   libéré**, **section « Ce que l'application ne fait pas » dans À propos**).
+
+## Phase 9 — v3.14.0 (livrée, stable)
+- [x] Corbeille applicative : quarantaine locale réelle, restauration et vidage
+      après résumé exact et confirmation explicite, sans prétendre à une corbeille
+      système Android globale.
+- [x] Carte thermique (treemap `CustomPainter`) des dossiers réellement les plus
+      lourds, calcul hors UI, limites strictes, progression réelle, annulation,
+      tooltips/Semantics, aucune suppression depuis la carte.
+- [x] Historique des réglages persistant (`settings_history_v1`, rotation 100),
+      horodatage ISO, validation stricte et export TXT/JSON/CSV local.
+- [x] Statistiques horaires : 24 buckets construits uniquement depuis les
+      horodatages réels des nettoyages, total réel et état vide explicite.
+- [x] Arborescence SAF lazy : navigation dossier par dossier, tailles à la demande,
+      progression/annulation, whitelist, clavier/touches physiques et unique action
+      sûre = mise en quarantaine par déplacement après confirmation.
 
 ## Phase 8 — Finition v3.7.0 (livrée)
 - [x] Thème sombre doré sélectionnable dans À propos, persisté via `shared_preferences`

@@ -21,6 +21,8 @@ class MainActivity : FlutterActivity() {
         flutterEngine.plugins.add(HibernationPlugin())
         // Comparateur SAF à deux arbre, sur un canal dédié (nouveau).
         flutterEngine.plugins.add(FolderComparePlugin())
+        // Arborescence SAF lazy et quarantaine par déplacement (canal dédié).
+        flutterEngine.plugins.add(TreeBrowserPlugin())
         requestNotificationPermission()
     }
 

@@ -628,6 +628,71 @@ class DailyFreedBars extends StatelessWidget {
   }
 }
 
+/// Barres horaires réelles : une barre par heure locale sur 24 heures.
+/// Aucune heure n'est inventée : les valeurs viennent des horodatages des
+/// nettoyages enregistrés dans l'historique local.
+class HourlyFreedBars extends StatelessWidget {
+  final List<HourlyFreed> hours;
+  final Color color;
+  final double height;
+
+  const HourlyFreedBars({
+    super.key,
+    required this.hours,
+    required this.color,
+    this.height = 110,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final active = hours.where((h) => !h.isEmpty).length;
+    final cleanings = hours.fold<int>(0, (sum, h) => sum + h.cleanCount);
+    final total = hours.fold<int>(0, (sum, h) => sum + h.freedBytes);
+    final label = '24 heures : $active heure(s) avec nettoyage, '
+        '$cleanings nettoyage(s), ${formatBytes(total)} libérés au total';
+    return Semantics(
+      label: label,
+      child: Tooltip(
+        message: label,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: height,
+              child: CustomPaint(
+                painter: _FreedBarsPainter(
+                  values: hours.map((h) => h.freedBytes.toDouble()).toList(),
+                  color: color,
+                  lowInk: AppColors.lowInk(context),
+                ),
+                child: const SizedBox.expand(),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  '00 h',
+                  style: TextStyle(fontSize: 10, color: AppColors.muted(context)),
+                ),
+                Text(
+                  '12 h',
+                  style: TextStyle(fontSize: 10, color: AppColors.muted(context)),
+                ),
+                Text(
+                  '23 h',
+                  style: TextStyle(fontSize: 10, color: AppColors.muted(context)),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _FreedBarsPainter extends CustomPainter {
   final List<double> values;
   final Color color;

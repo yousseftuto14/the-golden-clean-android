@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'i18n.dart';
+import 'settings_history.dart';
 import 'ui_kit.dart';
 
 /// Clé persistée de l'ordre du tableau de bord. Aucun identifiant natif,
@@ -54,7 +55,14 @@ class DashboardOrderSettings {
     order.value = normalize(next);
     try {
       final prefs = await SharedPreferences.getInstance();
+      final old = prefs.getStringList(kDashboardOrderKey);
       await prefs.setStringList(kDashboardOrderKey, List<String>.from(order.value));
+      await settingsHistory.record(
+        key: kDashboardOrderKey,
+        oldValue: old?.join('|'),
+        newValue: order.value.join('|'),
+        source: 'ordre du tableau de bord',
+      );
     } catch (e) {
       debugPrint('DashboardOrderSettings.setOrder: $e');
     }

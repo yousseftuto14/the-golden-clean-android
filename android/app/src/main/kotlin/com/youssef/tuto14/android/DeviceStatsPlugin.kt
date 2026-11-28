@@ -204,6 +204,8 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 exportLog(call.argument<String>("format") ?: "txt")
             }
             "getQuarantine" -> safeCall(result, "getQuarantine") { getQuarantine() }
+            "listTrash" -> safeCall(result, "listTrash") { listTrash() }
+            "emptyTrash" -> safeCall(result, "emptyTrash") { emptyTrash() }
             "getVersionHistory" -> result.success(getVersionHistory())
             else -> result.notImplemented()
         }
@@ -1156,6 +1158,86 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         return if (!dir.exists()) emptyList()
         else dir.listFiles { f -> f.isFile && !f.name.endsWith(".origin") }
             ?.map { it.name }?.sorted() ?: emptyList()
+    }
+
+    /**
+     * Contenu réel de la corbeille applicative. Android n'a pas de corbeille
+     * globale : seuls les éléments de filesDir/quarantine sont listés ici.
+     * Aucune valeur n'est estimée : taille et date viennent du fichier lui-même.
+     */
+    private fun listTrash(): List<Map<String, Any?>> {
+        val dir = File(context.filesDir, "quarantine")
+        if (!dir.exists()) return emptyList()
+        val files = dir.listFiles { f -> f.isFile && !f.name.endsWith(".origin") }
+            ?: return emptyList()
+        return files.sortedBy { it.name }.map { file ->
+            val originFile = File(file.absolutePath + ".origin")
+            val origin = try {
+                if (originFile.exists()) originFile.readText().trim() else ""
+            } catch (_: Exception) {
+                ""
+            }
+            mapOf<String, Any?>(
+                "name" to file.name,
+                "size" to file.length(),
+                "origin" to origin,
+                "storedAtMs" to file.lastModified(),
+            )
+        }
+    }
+
+    /**
+     * Vidage explicite de la quarantaine locale uniquement. N'est appelé qu'après
+     * résumé exact et confirmation dans l'interface. Aucun fichier extérieur à
+     * filesDir/quarantine n'est concerné, en particulier aucun document SAF.
+     */
+    private fun emptyTrash(): Map<String, Any?> {
+        val dir = File(context.filesDir, "quarantine")
+        if (!dir.exists()) {
+            return mapOf(
+                "ok" to true, "count" to 0, "freedBytes" to 0L,
+                "failed" to emptyList<Map<String, String>>(), "error" to null,
+            )
+        }
+        val files = dir.listFiles { f -> f.isFile && !f.name.endsWith(".origin") }
+            ?: return mapOf(
+                "ok" to false, "count" to 0, "freedBytes" to 0L,
+                "failed" to listOf(mapOf("name" to "", "reason" to "Lecture de la quarantaine impossible.")),
+                "error" to "Lecture de la quarantaine impossible.",
+            )
+        var count = 0
+        var freed = 0L
+        val failed = mutableListOf<Map<String, String>>()
+        for (file in files) {
+            val size = file.length()
+            val origin = File(file.absolutePath + ".origin")
+            val removedFile = try {
+                if (file.exists()) file.delete() else true
+            } catch (_: Exception) {
+                false
+            }
+            val removedOrigin = try {
+                if (!origin.exists() || origin.delete()) true else false
+            } catch (_: Exception) {
+                false
+            }
+            if (removedFile && removedOrigin) {
+                count++
+                freed += size
+                appendLog("VIDAGE CORBEILLE", "${file.name} (${formatBytes(size)})")
+            } else {
+                failed.add(
+                    mapOf("name" to file.name, "reason" to "Suppression refusée par Android."),
+                )
+            }
+        }
+        return mapOf(
+            "ok" to failed.isEmpty(),
+            "count" to count,
+            "freedBytes" to freed,
+            "failed" to failed,
+            "error" to null,
+        )
     }
 
     private fun escape(value: String): String =

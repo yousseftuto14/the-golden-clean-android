@@ -11,6 +11,7 @@ import 'i18n.dart';
 import 'screens.dart';
 import 'services.dart';
 import 'session_timer.dart';
+import 'settings_history.dart';
 import 'splash_screen.dart';
 import 'state.dart';
 import 'theme.dart';
@@ -34,6 +35,7 @@ Future<void> main() async {
   await DashboardOrderSettings.load();
   await SessionTimerService.load();
   await cleanHistory.load();
+  await settingsHistory.load();
   runApp(const TheGoldenCleanApp());
 }
 

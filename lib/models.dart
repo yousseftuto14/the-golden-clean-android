@@ -1,5 +1,7 @@
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
+
 /// Comparateur de versions compatible pré-release (x.y.z-tag.n), sans dépendance.
 class AppVersion implements Comparable<AppVersion> {
   final int major;
@@ -239,6 +241,76 @@ class CleanResult {
               .toList() ??
           [],
       categoryBytes: Map<String, int>.unmodifiable(parsed),
+    );
+  }
+}
+
+/// Élément réellement présent dans la corbeille applicative
+/// (`filesDir/quarantine`). Aucune taille ni date n'est inventée ici.
+@immutable
+class TrashItem {
+  final String name;
+  final int size;
+  final String origin;
+  final DateTime? storedAt;
+
+  const TrashItem({
+    required this.name,
+    required this.size,
+    required this.origin,
+    this.storedAt,
+  });
+
+  factory TrashItem.fromMap(Map<dynamic, dynamic> map) {
+    final rawStamp = map['storedAtMs'];
+    DateTime? storedAt;
+    if (rawStamp is num && rawStamp > 0) {
+      storedAt = DateTime.fromMillisecondsSinceEpoch(rawStamp.round());
+    }
+    return TrashItem(
+      name: (map['name'] as String?) ?? '',
+      size: (map['size'] as num?)?.toInt() ?? 0,
+      origin: (map['origin'] as String?) ?? '',
+      storedAt: storedAt,
+    );
+  }
+}
+
+/// Résultat exact du vidage de la corbeille applicative.
+@immutable
+class TrashEmptyResult {
+  final bool ok;
+  final int count;
+  final int freedBytes;
+  final List<String> failed;
+  final String? error;
+
+  const TrashEmptyResult({
+    required this.ok,
+    required this.count,
+    required this.freedBytes,
+    required this.failed,
+    required this.error,
+  });
+
+  factory TrashEmptyResult.fromMap(Map<dynamic, dynamic> map) {
+    final rawFailed = map['failed'];
+    final failed = <String>[];
+    if (rawFailed is List) {
+      for (final entry in rawFailed) {
+        if (entry is Map) {
+          final name = (entry['name'] as String?) ?? '';
+          final reason = (entry['reason'] as String?) ?? 'raison inconnue';
+          failed.add(name.isEmpty ? reason : '$name : $reason');
+        }
+      }
+    }
+    return TrashEmptyResult(
+      ok: map['ok'] == true,
+      count: (map['count'] as num?)?.toInt() ?? 0,
+      freedBytes: (map['freedBytes'] as num?)?.toInt() ?? 0,
+      failed: List<String>.unmodifiable(failed),
+      error: map['error'] as String?,
     );
   }
 }

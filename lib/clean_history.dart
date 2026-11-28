@@ -114,6 +114,50 @@ class DailyFreed {
   bool get isEmpty => cleanCount == 0;
 }
 
+/// Une plage horaire (0 à 23, heure locale) de l'historique réel.
+@immutable
+class HourlyFreed {
+  const HourlyFreed({
+    required this.hour,
+    required this.freedBytes,
+    required this.cleanCount,
+    required this.deletedFiles,
+  });
+
+  final int hour;
+  final int freedBytes;
+  final int cleanCount;
+  final int deletedFiles;
+
+  bool get isEmpty => cleanCount == 0;
+}
+
+/// Construit 24 buckets UNIQUEMENT à partir des horodatages réellement
+/// enregistrés. Une heure sans nettoyage reste à zéro : aucune valeur n'est
+/// répartie artificiellement entre les heures.
+List<HourlyFreed> buildHourlyDistribution(Iterable<FreedCleanEntry> entries) {
+  final bytes = List<int>.filled(24, 0);
+  final counts = List<int>.filled(24, 0);
+  final files = List<int>.filled(24, 0);
+  for (final entry in entries) {
+    final hour = entry.at.hour;
+    if (hour < 0 || hour > 23) continue;
+    bytes[hour] += entry.freedBytes;
+    counts[hour] += 1;
+    files[hour] += entry.deletedFiles;
+  }
+  return List<HourlyFreed>.generate(
+    24,
+    (hour) => HourlyFreed(
+      hour: hour,
+      freedBytes: bytes[hour],
+      cleanCount: counts[hour],
+      deletedFiles: files[hour],
+    ),
+    growable: false,
+  );
+}
+
 /// Source de données unique du graphique : les résultats renvoyés par
 /// `StatsService.cleanSelected(...)`. Rien n'est estimé ni généré.
 class CleanHistory extends ChangeNotifier {
@@ -201,6 +245,10 @@ class CleanHistory extends ChangeNotifier {
       growable: false,
     );
   }
+
+  /// Distribution horaire des nettoyages réellement enregistrés.
+  List<HourlyFreed> hourlyDistribution() =>
+      buildHourlyDistribution(_entries);
 
   /// Total réel libéré sur les 30 derniers jours (aucune estimation).
   int get totalFreedBytesLast30Days => last30Days().fold<int>(

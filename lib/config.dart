@@ -2,7 +2,7 @@
 class AppConfig {
   static const String appName = 'The Golden Clean';
   static const String brand = 'The Golden Clean';
-  static const String version = '3.13.0';
+  static const String version = '3.14.0';
 
   /// Dépôt GitHub hébergeant les Releases de la version Android.
   static const String githubRepo = 'yousseftuto14/the-golden-clean-android';
