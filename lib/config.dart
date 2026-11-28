@@ -1,11 +1,11 @@
-/// Configuration globale de Youssef Tuto14.
+/// Configuration globale de The Golden Clean.
 class AppConfig {
-  static const String appName = 'Youssef Tuto14';
-  static const String brand = 'YOU2SEF TU TO 14';
-  static const String version = '3.4.0';
+  static const String appName = 'The Golden Clean';
+  static const String brand = 'The Golden Clean';
+  static const String version = '3.5.0';
 
   /// Dépôt GitHub hébergeant les Releases de la version Android.
-  static const String githubRepo = 'yousseftuto14/YoussefTuto14Android';
+  static const String githubRepo = 'yousseftuto14/the-golden-clean-android';
 
   static const String channel = 'com.youssef.tuto14/stats';
   static const String apkAssetSuffix = '.apk';

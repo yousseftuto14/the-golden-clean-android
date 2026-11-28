@@ -297,7 +297,7 @@ class UpdateService {
         uri,
         headers: const {
           'Accept': 'application/vnd.github+json',
-          'User-Agent': 'YoussefTuto14-Updater',
+          'User-Agent': 'TheGoldenClean-Updater',
         },
       ).timeout(const Duration(seconds: 15));
       if (response.statusCode != 200) return null;
@@ -366,7 +366,7 @@ class UpdateService {
     // On écrit dans le dossier Téléchargements public pour que le fichier
     // apparaisse directement dans le gestionnaire de fichiers Android.
     final downloads = await StatsService.getDownloadsDirectory();
-    final folder = Directory('$downloads${Platform.pathSeparator}YoussefTuto14');
+    final folder = Directory('$downloads${Platform.pathSeparator}The Golden Clean');
     if (!await folder.exists()) await folder.create(recursive: true);
     final file = File('${folder.path}${Platform.pathSeparator}${release.assetName}');
 

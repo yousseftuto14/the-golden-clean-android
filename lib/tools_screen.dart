@@ -147,7 +147,7 @@ class _ToolsScreenState extends State<ToolsScreen> {
       return;
     }
     final base = await StatsService.getDownloadsDirectory();
-    final dir = Directory('$base/YoussefTuto14');
+    final dir = Directory('$base/The Golden Clean');
     if (!await dir.exists()) await dir.create(recursive: true);
     final stamp = DateTime.now().toIso8601String().replaceAll(':', '-');
     final file = File('${dir.path}/journal_$stamp.$format');
@@ -354,7 +354,7 @@ class _ToolsScreenState extends State<ToolsScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Text(
-                'Le fichier est enregistré dans Téléchargements/YoussefTuto14.',
+                'Le fichier est enregistré dans Téléchargements/The Golden Clean.',
                 style: TextStyle(fontSize: 12, color: Colors.black54),
               ),
               const SizedBox(height: 12),

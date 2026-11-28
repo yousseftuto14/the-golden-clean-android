@@ -1,6 +1,6 @@
-# Youssef Tuto14 — Android natif (Flutter) v3.4.0
+# The Golden Clean — Android natif (Flutter) v3.5.0
 
-Application Android native Flutter, signée **Youssef Tuto14 / YOU2SEF TU TO 14**.
+Application Android native Flutter, **The Golden Clean** — développée par Youssef.
 
 ## Design bleu / ciel / clair
 - Fond `#EAF3FF`, primaire `#2563EB`, ciel `#38BDF8`, cartes blanches.
@@ -10,7 +10,7 @@ Application Android native Flutter, signée **Youssef Tuto14 / YOU2SEF TU TO 14*
 
 ## Nettoyage réel (sans root)
 Le plugin Kotlin `DeviceStatsPlugin` analyse et nettoie 7 catégories :
-1. Cache interne de Youssef Tuto14.
+1. Cache interne de l'application The Golden Clean.
 2. Miniatures d'images et vidéos.
 3. Caches publics des applications (`Android/data/*/cache`).
 4. Fichiers résiduels `.tmp`, `.part`, `crdownload`, vignettes obsolètes.
@@ -31,13 +31,13 @@ Limite honnête : sans root, Android interdit la suppression des caches système
 - Gros fichiers anciens (> 25 Mo, < 180 jours).
 - Suppression définitive après résumé, ou mise en quarantaine réversible.
 - Whitelist persistante et restauration depuis la quarantaine.
-- Export du journal en TXT, JSON et CSV dans `Téléchargements/YoussefTuto14`.
+- Export du journal en TXT, JSON et CSV dans `Téléchargements/The Golden Clean`.
 - Historique des versions installées affiché dans À propos.
 
 ## Mises à jour stables et sûres
-- Vérification de `https://api.github.com/repos/yousseftuto14/YoussefTuto14Android/releases/latest` au lancement.
+- Vérification de `https://api.github.com/repos/yousseftuto14/the-golden-clean-android/releases/latest` au lancement.
 - Notification Android à deux actions : **GITHUB** ou **TÉLÉCHARGER**.
-- Téléchargement dans `Téléchargements/YoussefTuto14`, visible dans le gestionnaire de fichiers.
+- Téléchargement dans `Téléchargements/The Golden Clean`, visible dans le gestionnaire de fichiers.
 - Vérification **taille + SHA-256**, écriture atomique, verrou anti-doublon.
 - Dialogue lisible avec pourcentage, puis confirmation Android obligatoire.
 

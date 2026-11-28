@@ -9,7 +9,7 @@ import android.os.Environment
 import android.widget.Toast
 
 /// Action "Télécharger" de la notification de mise à jour.
-/// Le fichier est déposé dans Téléchargements/YoussefTuto14 et apparaît
+/// Le fichier est déposé dans Téléchargements/The Golden Clean et apparaît
 /// immédiatement dans le gestionnaire de fichiers Android.
 class UpdateActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -20,14 +20,14 @@ class UpdateActionReceiver : BroadcastReceiver() {
 
         try {
             val request = DownloadManager.Request(Uri.parse(url))
-                .setTitle("Youssef Tuto14")
+                .setTitle("The Golden Clean")
                 .setDescription("Mise à jour $name")
                 .setNotificationVisibility(
                     DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED,
                 )
                 .setDestinationInExternalPublicDir(
                     Environment.DIRECTORY_DOWNLOADS,
-                    "YoussefTuto14/$name",
+                    "The Golden Clean/$name",
                 )
                 .setAllowedOverMetered(true)
                 .setAllowedOverRoaming(true)

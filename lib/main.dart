@@ -13,11 +13,11 @@ import 'widgets.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await HapticSettings.load();
-  runApp(const YoussefTuto14App());
+  runApp(const TheGoldenCleanApp());
 }
 
-class YoussefTuto14App extends StatelessWidget {
-  const YoussefTuto14App({super.key});
+class TheGoldenCleanApp extends StatelessWidget {
+  const TheGoldenCleanApp({super.key});
 
   @override
   Widget build(BuildContext context) {

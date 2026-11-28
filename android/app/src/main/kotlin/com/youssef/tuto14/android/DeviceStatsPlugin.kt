@@ -78,7 +78,7 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             }
             "showNotification" -> result.success(
                 showNotification(
-                    call.argument<String>("title") ?: "Youssef Tuto14",
+                    call.argument<String>("title") ?: "The Golden Clean",
                     call.argument<String>("body") ?: "",
                     call.argument<String>("url") ?: "",
                     call.argument<String>("downloadUrl") ?: "",
@@ -286,7 +286,7 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         categories.add(
             category(
                 "app_cache",
-                "Cache de Youssef Tuto14",
+                "Cache de The Golden Clean",
                 "Fichiers temporaires créés par l'application elle-même. Toujours sûr.",
                 listOf(context.cacheDir, context.codeCacheDir, context.externalCacheDir)
                     .filterNotNull(),
@@ -503,7 +503,7 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 manager.createNotificationChannel(
                     NotificationChannel(
                         channelId,
-                        "Mises à jour Youssef Tuto14",
+                        "Mises à jour The Golden Clean",
                         NotificationManager.IMPORTANCE_DEFAULT,
                     )
                 )

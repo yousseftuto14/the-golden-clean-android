@@ -62,7 +62,7 @@ Future<void> showUpdateDialog(BuildContext context, ReleaseInfo release) async {
               const SizedBox(height: 12),
               const Text(
                 'Choisis : GITHUB (page de téléchargement) ou TÉLÉCHARGER '
-                '(le APK sera enregistré dans Téléchargements/YoussefTuto14 '
+                '(le APK sera enregistré dans Téléchargements/The Golden Clean '
                 'et visible dans ton gestionnaire de fichiers).',
                 style: TextStyle(color: Colors.black54, fontSize: 12),
               ),

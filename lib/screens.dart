@@ -178,7 +178,7 @@ class _BrandHeader extends StatelessWidget {
           ),
           SizedBox(height: 4),
           Text(
-            'Youssef Tuto14',
+            'The Golden Clean',
             style: TextStyle(
               color: Colors.white,
               fontSize: 24,
@@ -546,7 +546,7 @@ class _CleaningScreenState extends State<CleaningScreen> {
             child: const Text(
               'Sans root, Android interdit la suppression des caches système '
               '(/data, /cache) et des dossiers privés des autres applications. '
-              'Youssef Tuto14 nettoie tout ce qui est accessible légalement : '
+              'The Golden Clean nettoie tout ce qui est accessible légalement : '
               'caches publics, miniatures, fichiers résiduels et anciens APK '
               'téléchargés. Rien n’est fait sans que tu le voies et le chooses.',
               style: TextStyle(fontSize: 12, color: Colors.black54),
@@ -767,7 +767,7 @@ class AboutScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Youssef Tuto14',
+                'The Golden Clean',
                 style: TextStyle(
                   color: Colors.white,
                   fontSize: 22,
