@@ -85,8 +85,19 @@ Chaque élément livré doit être mesurable réellement et journalisé.
 - `releases/latest` pointe donc toujours sur la version stable courante.
 - Le comparateur de versions (`models.dart` et `updater.py`) reste compatible bêta pour
   l'historique, mais aucune nouvelle bêta ne sera publiée.
-- Version courante : **3.6.0 stable** (identité The Golden Clean, icône dorée, splash
-  screen natif Android + Flutter, thème or/clair premium, notification à deux actions
-  GitHub / Télécharger, APK enregistré dans `Téléchargements/The Golden Clean`, dialogue
-  de mise à jour lisible, confirmation d'installation séparée, outils doublons / gros
-  fichiers / quarantaine / whitelist / export, 7 catégories, historique des versions).
+- Version courante : **3.7.0 stable** (identité The Golden Clean, icône dorée, splash
+  screen natif Android + Flutter, thème or/clair premium **et thème sombre doré
+  persisté**, notification à deux actions GitHub / Télécharger, APK enregistré dans
+  `Téléchargements/The Golden Clean`, dialogue de mise à jour lisible, confirmation
+  d'installation séparée, outils doublons / gros fichiers / quarantaine / whitelist /
+  export, 7 catégories, historique des versions, **graphique de l'espace réellement
+  libéré**, **section « Ce que l'application ne fait pas » dans À propos**).
+
+## Phase 8 — Finition v3.7.0 (livrée)
+- [x] Thème sombre doré sélectionnable dans À propos, persisté via `shared_preferences`
+      (`ValueNotifier<bool>` branché sur `MaterialApp`), clair par défaut.
+- [x] Historique des `freedBytes` réels renvoyés par `StatsService.cleanSelected`,
+      liste horodatée bornée à 30 entrées, graphique en barres et total réel.
+- [x] Transparence « Ce que l'application ne fait pas » : root, `/data`, `/cache`,
+      processus tiers, dossiers privés, installation silencieuse, télémétrie,
+      `MANAGE_EXTERNAL_STORAGE` et quarantaine restaurable décrits honnêtement.

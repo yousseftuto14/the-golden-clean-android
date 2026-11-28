@@ -13,23 +13,23 @@ Future<void> showUpdateDialog(BuildContext context, ReleaseInfo release) async {
     context: context,
     barrierDismissible: false,
     builder: (ctx) => AlertDialog(
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.surface(ctx),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       title: Row(
         children: [
           Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: kBackground,
+              color: AppColors.backgroundDeep(ctx),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: const Icon(Icons.system_update, color: kPrimary),
+            child: Icon(Icons.system_update, color: AppColors.primary(ctx)),
           ),
           const SizedBox(width: 12),
-          const Expanded(
+          Expanded(
             child: Text(
               'Mise à jour disponible',
-              style: TextStyle(color: kInk, fontSize: 17, fontWeight: FontWeight.w700),
+              style: TextStyle(color: AppColors.ink(ctx), fontSize: 17, fontWeight: FontWeight.w700),
             ),
           ),
         ],
@@ -43,28 +43,28 @@ Future<void> showUpdateDialog(BuildContext context, ReleaseInfo release) async {
             children: [
               Text(
                 'Version ${release.version}  ·  ${formatBytes(release.size)}',
-                style: const TextStyle(
-                  color: kPrimary,
+                style: TextStyle(
+                  color: AppColors.primary(ctx),
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
                 ),
               ),
               const SizedBox(height: 10),
-              const Text(
+              Text(
                 'Notes de la version :',
-                style: TextStyle(color: kInk, fontSize: 13, fontWeight: FontWeight.w600),
+                style: TextStyle(color: AppColors.ink(ctx), fontSize: 13, fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 6),
               Text(
                 release.notes.isEmpty ? 'Nouvelle version disponible.' : release.notes,
-                style: const TextStyle(color: kInk, fontSize: 13),
+                style: TextStyle(color: AppColors.ink(ctx), fontSize: 13),
               ),
               const SizedBox(height: 12),
-              const Text(
+              Text(
                 'Choisis : GITHUB (page de téléchargement) ou TÉLÉCHARGER '
                 '(le APK sera enregistré dans Téléchargements/The Golden Clean '
                 'et visible dans ton gestionnaire de fichiers).',
-                style: TextStyle(color: Colors.black54, fontSize: 12),
+                style: TextStyle(color: AppColors.muted(ctx), fontSize: 12),
               ),
             ],
           ),
@@ -79,8 +79,8 @@ Future<void> showUpdateDialog(BuildContext context, ReleaseInfo release) async {
         ),
         ElevatedButton(
           style: ElevatedButton.styleFrom(
-            backgroundColor: kPrimary,
-            foregroundColor: Colors.white,
+            backgroundColor: AppColors.primary(ctx),
+            foregroundColor: AppColors.onPrimary(ctx),
             minimumSize: const Size(0, 48),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(12),
@@ -147,11 +147,11 @@ Future<void> _runDownload(BuildContext context, ReleaseInfo release) async {
         builder: (ctx, setter) {
           setDialogState = setter;
           return AlertDialog(
-            backgroundColor: Colors.white,
+            backgroundColor: AppColors.surface(ctx),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-            title: const Text(
+            title: Text(
               'Téléchargement en cours',
-              style: TextStyle(color: kInk, fontSize: 17, fontWeight: FontWeight.w700),
+              style: TextStyle(color: AppColors.ink(ctx), fontSize: 17, fontWeight: FontWeight.w700),
             ),
             content: Column(
               mainAxisSize: MainAxisSize.min,
@@ -159,19 +159,19 @@ Future<void> _runDownload(BuildContext context, ReleaseInfo release) async {
               children: [
                 Text(
                   'Version ${release.version} · ${release.assetName}',
-                  style: const TextStyle(color: kInk, fontSize: 13),
+                  style: TextStyle(color: AppColors.ink(ctx), fontSize: 13),
                 ),
                 const SizedBox(height: 14),
                 LinearProgressIndicator(
                   value: progress > 0 ? progress : null,
                   minHeight: 10,
-                  backgroundColor: kBackground,
-                  valueColor: const AlwaysStoppedAnimation<Color>(kPrimary),
+                  backgroundColor: AppColors.backgroundDeep(ctx),
+                  valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary(ctx)),
                 ),
                 const SizedBox(height: 10),
                 Text(
                   detail,
-                  style: const TextStyle(color: kInk, fontSize: 13),
+                  style: TextStyle(color: AppColors.ink(ctx), fontSize: 13),
                 ),
               ],
             ),
@@ -210,11 +210,11 @@ Future<void> _runDownload(BuildContext context, ReleaseInfo release) async {
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
+        backgroundColor: AppColors.surface(ctx),
         title: const Text('Téléchargement refusé'),
         content: Text(
           '$e\n\nRien n’a été installé. Tu peux réessayer ou passer par GitHub.',
-          style: const TextStyle(color: kInk, fontSize: 13),
+          style: TextStyle(color: AppColors.ink(ctx), fontSize: 13),
         ),
         actions: [
           TextButton(
@@ -236,11 +236,11 @@ Future<void> _showInstallDialog(
     context: context,
     barrierDismissible: false,
     builder: (ctx) => AlertDialog(
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.surface(ctx),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      title: const Text(
+      title: Text(
         'Installation prête',
-        style: TextStyle(color: kInk, fontSize: 17, fontWeight: FontWeight.w700),
+        style: TextStyle(color: AppColors.ink(ctx), fontSize: 17, fontWeight: FontWeight.w700),
       ),
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -248,18 +248,18 @@ Future<void> _showInstallDialog(
         children: [
           Text(
             'La version ${release.version} est téléchargée et vérifiée (SHA-256 OK).',
-            style: const TextStyle(color: kInk, fontSize: 13),
+            style: TextStyle(color: AppColors.ink(ctx), fontSize: 13),
           ),
           const SizedBox(height: 10),
-          const Text(
+          Text(
             'Android va afficher sa confirmation système : il faut l’accepter '
             'pour installer l’application. Aucune installation ne se fait sans toi.',
-            style: TextStyle(color: Colors.black54, fontSize: 12),
+            style: TextStyle(color: AppColors.muted(ctx), fontSize: 12),
           ),
           const SizedBox(height: 10),
           Text(
             'Fichier : $path',
-            style: const TextStyle(color: kPrimary, fontSize: 11),
+            style: TextStyle(color: AppColors.primary(ctx), fontSize: 11),
           ),
         ],
       ),
@@ -277,8 +277,8 @@ Future<void> _showInstallDialog(
         ),
         ElevatedButton(
           style: ElevatedButton.styleFrom(
-            backgroundColor: kPrimary,
-            foregroundColor: Colors.white,
+            backgroundColor: AppColors.primary(ctx),
+            foregroundColor: AppColors.onPrimary(ctx),
             minimumSize: const Size(0, 48),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(12),
@@ -310,14 +310,14 @@ Future<void> _showInstallDialog(
   await showDialog<void>(
     context: context,
     builder: (ctx) => AlertDialog(
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.surface(ctx),
       title: const Text('Confirme sur ton téléphone'),
       content: Text(
         ok
             ? 'L’installateur Android s’ouvre. Accepte la confirmation système '
                 'pour terminer la mise à jour vers la version ${release.version}.'
             : 'L’installateur ne s’est pas ouvert. Ouvre ce fichier toi-même : $path',
-        style: const TextStyle(color: kInk, fontSize: 13),
+        style: TextStyle(color: AppColors.ink(ctx), fontSize: 13),
       ),
       actions: [
         TextButton(

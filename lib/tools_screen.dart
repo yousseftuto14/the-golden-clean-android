@@ -181,9 +181,9 @@ class _ToolsScreenState extends State<ToolsScreen> {
               ),
               const SizedBox(height: 12),
               if (_duplicates.isEmpty)
-                const Text(
+                Text(
                   'Lance une analyse pour voir les groupes de fichiers identiques.',
-                  style: TextStyle(fontSize: 12, color: Colors.black54),
+                  style: TextStyle(fontSize: 12, color: AppColors.muted(context)),
                 )
               else
                 ..._duplicates.map((raw) {
@@ -223,9 +223,9 @@ class _ToolsScreenState extends State<ToolsScreen> {
               ),
               const SizedBox(height: 12),
               if (_largeFiles.isEmpty)
-                const Text(
+                Text(
                   'Aucun résultat. Lance une analyse.',
-                  style: TextStyle(fontSize: 12, color: Colors.black54),
+                  style: TextStyle(fontSize: 12, color: AppColors.muted(context)),
                 )
               else
                 ..._largeFiles.map((raw) {
@@ -243,7 +243,7 @@ class _ToolsScreenState extends State<ToolsScreen> {
                     title: (map['name'] as String?) ?? 'Fichier',
                     subtitle: '${formatBytes((map['size'] as num?)?.toInt() ?? 0)} · $path',
                     icon: Icons.insert_drive_file,
-                    iconColor: kSky,
+                    iconColor: AppColors.sky(context),
                   );
                 }),
             ],
@@ -257,7 +257,10 @@ class _ToolsScreenState extends State<ToolsScreen> {
             children: [
               Text(
                 '${_selected.length} fichier(s) sélectionné(s)',
-                style: const TextStyle(fontSize: 13, color: kInk),
+                style: TextStyle(
+                  fontSize: 13,
+                  color: AppColors.ink(context),
+                ),
               ),
               const SizedBox(height: 12),
               AccessibleButton(
@@ -289,7 +292,7 @@ class _ToolsScreenState extends State<ToolsScreen> {
                 decoration: InputDecoration(
                   hintText: 'Chemin à protéger',
                   filled: true,
-                  fillColor: Colors.white,
+                  fillColor: AppColors.surface(context),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(14),
                     borderSide: BorderSide.none,
@@ -305,14 +308,18 @@ class _ToolsScreenState extends State<ToolsScreen> {
               ),
               const SizedBox(height: 12),
               if (_whitelist.isEmpty)
-                const Text(
+                Text(
                   'Aucun chemin protégé.',
-                  style: TextStyle(fontSize: 12, color: Colors.black54),
+                  style: TextStyle(fontSize: 12, color: AppColors.muted(context)),
                 )
               else
                 ..._whitelist.map(
                   (p) => ListTile(
-                    leading: const Icon(Icons.shield, color: kMint, size: 18),
+                    leading: Icon(
+                      Icons.shield,
+                      color: AppColors.mint(context),
+                      size: 18,
+                    ),
                     title: Text(p, style: const TextStyle(fontSize: 12)),
                     trailing: IconButton(
                       icon: const Icon(Icons.close, color: Colors.red),
@@ -328,19 +335,22 @@ class _ToolsScreenState extends State<ToolsScreen> {
           title: 'Quarantaine',
           icon: Icons.restore,
           child: _quarantine.isEmpty
-              ? const Text(
+              ? Text(
                   'Aucun fichier en quarantaine.',
-                  style: TextStyle(fontSize: 12, color: Colors.black54),
+                  style: TextStyle(fontSize: 12, color: AppColors.muted(context)),
                 )
               : Column(
                   children: _quarantine
                       .map(
                         (name) => ListTile(
-                          leading: const Icon(Icons.inventory_2, color: kPrimary),
+                          leading: Icon(
+                            Icons.inventory_2,
+                            color: AppColors.primary(context),
+                          ),
                           title: Text(name, style: const TextStyle(fontSize: 12)),
                           trailing: TextButton(
                             onPressed: () => _restore(name),
-                            child: const Text('Restaurer'),
+                            child: Text('Restaurer'),
                           ),
                         ),
                       )
@@ -353,9 +363,9 @@ class _ToolsScreenState extends State<ToolsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
+              Text(
                 'Le fichier est enregistré dans Téléchargements/The Golden Clean.',
-                style: TextStyle(fontSize: 12, color: Colors.black54),
+                style: TextStyle(fontSize: 12, color: AppColors.muted(context)),
               ),
               const SizedBox(height: 12),
               Wrap(

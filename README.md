@@ -1,4 +1,4 @@
-# The Golden Clean — Android natif (Flutter) v3.6.0
+# The Golden Clean — Android natif (Flutter) v3.7.0
 
 Application Android native Flutter, **The Golden Clean** — développée par Youssef.
 
@@ -7,6 +7,9 @@ Application Android native Flutter, **The Golden Clean** — développée par Yo
 - Icône dorée nouvelle génération et splash screen natif Android + Flutter.
 - Navigation basse à 7 onglets : Accueil, Processus, Nettoyage, Stockage, Journal, Outils, À propos.
 - Jauges, courbes et cartes dessinées en Dart (aucun widget tiers).
+- Thème sombre doré (fond `#17120A`, surface `#241B0D`, or clair `#E3BA55`,
+  texte ivoire `#F6E7B4`) activable dans À propos et persisté localement ;
+  le thème clair reste le défaut.
 - Cibles tactiles ≥ 48 dp, tooltips et Semantics, retour haptique désactivable.
 
 ## Nettoyage réel (sans root)
@@ -22,10 +25,18 @@ Le plugin Kotlin `DeviceStatsPlugin` analyse et nettoie 7 catégories :
 Chaque catégorie affiche le nombre de fichiers, la taille et des exemples.
 Aucune case n'est cochée automatiquement : un résumé exact est affiché avant suppression.
 Chaque nettoyage est **écrit dans le Journal** avec horodatage.
+L'espace réellement libéré (`freedBytes`) est aussi conservé dans un historique
+local borné (30 entrées) et affiché sous forme de barres dans l'onglet Nettoyage :
+aucun chiffre n'est estimé, et « Aucun nettoyage pour le moment » s'affiche tant
+qu'il n'y a pas de résultat réel.
 L'autorisation « Tous les fichiers » est demandée via l'écran Android officiel.
 
 Limite honnête : sans root, Android interdit la suppression des caches système
-(`/data`, `/cache`) et des dossiers privés des autres applications.
+(`/data`, `/cache`) et des dossiers privés des autres applications. L'onglet
+À propos résume explicitement ce que l'application ne fait pas : pas de root,
+pas de fermeture des processus d'autres apps, pas d'installation silencieuse
+d'APK, pas de télémétrie. La quarantaine déplace les fichiers choisis dans le
+stockage interne de l'app (`filesDir/quarantine`) et permet de les restaurer.
 
 ## Outils avancés
 - Doublons détectés par taille puis SHA-256.

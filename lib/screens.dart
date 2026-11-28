@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 
+import 'clean_history.dart';
 import 'config.dart';
 import 'models.dart';
 import 'services.dart';
 import 'state.dart';
+import 'theme.dart';
 import 'ui_kit.dart';
 import 'update_dialog.dart';
 import 'widgets.dart';
@@ -60,10 +62,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
               icon: Icons.system_update,
               child: Row(
                 children: [
-                  const Icon(Icons.check_circle, color: kMint, size: 18),
+                  Icon(Icons.check_circle, color: AppColors.mint(context), size: 18),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: Text(status, style: const TextStyle(fontSize: 13)),
+                    child: Text(
+                      status,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: AppColors.ink(context),
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -77,17 +85,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 MetricBar(
                   label: 'Processeur',
                   percent: _stats.cpuPercent,
-                  color: kPrimary,
+                  color: AppColors.primary(context),
                   trailing: '${_stats.cpuPercent.toStringAsFixed(0)} %',
                 ),
                 MetricBar(
                   label: 'Mémoire RAM',
                   percent: _stats.memoryPercent,
-                  color: kSky,
+                  color: AppColors.sky(context),
                   trailing: '${_stats.memoryPercent.toStringAsFixed(0)} %',
                 ),
                 const SizedBox(height: 4),
-                Sparkline(values: _cpuHistory, color: kPrimary),
+                Sparkline(values: _cpuHistory, color: AppColors.primary(context)),
               ],
             ),
           ),
@@ -106,13 +114,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   label: 'Reçu',
                   value: formatBytes(_stats.rxBytes),
                   icon: Icons.download,
-                  color: kSky,
+                  color: AppColors.sky(context),
                 ),
                 StatTile(
                   label: 'Envoyé',
                   value: formatBytes(_stats.txBytes),
                   icon: Icons.upload,
-                  color: kMint,
+                  color: AppColors.mint(context),
                 ),
                 StatTile(
                   label: 'Batterie',
@@ -129,7 +137,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ? AppConfig.version
                       : _stats.versionName,
                   icon: Icons.info_outline,
-                  color: kPrimary,
+                  color: AppColors.primary(context),
                 ),
               ],
             ),
@@ -142,7 +150,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               percent: _stats.totalStorage > 0
                   ? usedStorage * 100 / _stats.totalStorage
                   : 0,
-              color: kMint,
+              color: AppColors.mint(context),
               trailing:
                   '${formatBytes(usedStorage)} / ${formatBytes(_stats.totalStorage)}',
             ),
@@ -237,9 +245,9 @@ class _ProcessesScreenState extends State<ProcessesScreen> {
             onChanged: (v) => setState(() => _query = v),
             decoration: InputDecoration(
               hintText: 'Rechercher un processus…',
-              prefixIcon: const Icon(Icons.search, color: kPrimary),
+              prefixIcon: Icon(Icons.search, color: AppColors.primary(context)),
               filled: true,
-              fillColor: Colors.white,
+              fillColor: AppColors.surface(context),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(14),
                 borderSide: BorderSide.none,
@@ -249,7 +257,11 @@ class _ProcessesScreenState extends State<ProcessesScreen> {
         ),
         Expanded(
           child: _loading
-              ? const Center(child: CircularProgressIndicator(color: kPrimary))
+              ? Center(
+                  child: CircularProgressIndicator(
+                    color: AppColors.primary(context),
+                  ),
+                )
               : filtered.isEmpty
                   ? const Center(child: Text('Aucun processus visible.'))
                   : RefreshIndicator(
@@ -265,10 +277,13 @@ class _ProcessesScreenState extends State<ProcessesScreen> {
                             ),
                             child: ListTile(
                               leading: CircleAvatar(
-                                backgroundColor: kBackground,
+                                backgroundColor:
+                                    AppColors.backgroundDeep(context),
                                 child: Icon(
                                   p.isSystem ? Icons.shield : Icons.apps,
-                                  color: p.isSystem ? kSky : kPrimary,
+                                  color: p.isSystem
+                                      ? AppColors.sky(context)
+                                      : AppColors.primary(context),
                                   size: 18,
                                 ),
                               ),
@@ -280,8 +295,8 @@ class _ProcessesScreenState extends State<ProcessesScreen> {
                               subtitle: Text('PID ${p.pid}'),
                               trailing: Text(
                                 '${p.memoryMb.toStringAsFixed(1)} Mo',
-                                style: const TextStyle(
-                                  color: kPrimary,
+                                style: TextStyle(
+                                  color: AppColors.primary(context),
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
@@ -349,6 +364,8 @@ class _CleaningScreenState extends State<CleaningScreen> {
       _cleaning = false;
       _result = result;
     });
+    // Unique source du graphique : le freedBytes réellement renvoyé par le nettoyage.
+    await cleanHistory.record(result);
     await _prepare();
   }
 
@@ -433,11 +450,14 @@ class _CleaningScreenState extends State<CleaningScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(
+                  Text(
                     'Pour nettoyer les caches publics et les résidus, Android demande '
                     'l’autorisation « Tous les fichiers ». Aucun fichier système '
                     'ne sera supprimé.',
-                    style: TextStyle(fontSize: 13, color: Colors.black54),
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: AppColors.muted(context),
+                    ),
                   ),
                   const SizedBox(height: 12),
                   AccessibleButton(
@@ -453,10 +473,12 @@ class _CleaningScreenState extends State<CleaningScreen> {
             title: 'Éléments à nettoyer',
             icon: Icons.cleaning_services,
             child: _scanning
-                ? const Padding(
-                    padding: EdgeInsets.all(24),
+                ? Padding(
+                    padding: const EdgeInsets.all(24),
                     child: Center(
-                      child: CircularProgressIndicator(color: kPrimary),
+                      child: CircularProgressIndicator(
+                        color: AppColors.primary(context),
+                      ),
                     ),
                   )
                 : _categories.isEmpty
@@ -522,8 +544,8 @@ class _CleaningScreenState extends State<CleaningScreen> {
                   Text(
                     '${formatBytes(_result!.freedBytes)} libérés · '
                     '${_result!.deletedFiles} fichiers supprimés',
-                    style: const TextStyle(
-                      color: kMint,
+                    style: TextStyle(
+                      color: AppColors.mint(context),
                       fontWeight: FontWeight.w800,
                     ),
                   ),
@@ -540,16 +562,58 @@ class _CleaningScreenState extends State<CleaningScreen> {
                 ],
               ),
             ),
+          // Graphique alimenté uniquement par les résultats réels des nettoyages.
+          AnimatedBuilder(
+            animation: cleanHistory,
+            builder: (context, _) {
+              final values = cleanHistory.freedValues;
+              return SectionCard(
+                title: 'Espace libéré au fil des nettoyages',
+                icon: Icons.bar_chart,
+                child: values.isEmpty
+                    ? Text(
+                        'Aucun nettoyage pour le moment',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: AppColors.muted(context),
+                        ),
+                      )
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          FreedBars(
+                            values: values,
+                            color: AppColors.primary(context),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'Total libéré : '
+                            '${formatBytes(cleanHistory.totalFreedBytes)} · '
+                            '${values.length} nettoyage(s) enregistré(s)',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.primary(context),
+                            ),
+                          ),
+                        ],
+                      ),
+              );
+            },
+          ),
           SectionCard(
             title: 'Limite honnête',
             icon: Icons.info_outline,
-            child: const Text(
+            child: Text(
               'Sans root, Android interdit la suppression des caches système '
               '(/data, /cache) et des dossiers privés des autres applications. '
               'The Golden Clean nettoie tout ce qui est accessible légalement : '
               'caches publics, miniatures, fichiers résiduels et anciens APK '
               'téléchargés. Rien n’est fait sans que tu le voies et le chooses.',
-              style: TextStyle(fontSize: 12, color: Colors.black54),
+              style: TextStyle(
+                fontSize: 12,
+                color: AppColors.muted(context),
+              ),
             ),
           ),
         ],
@@ -603,7 +667,7 @@ class _StorageScreenState extends State<StorageScreen> {
                   percent: _stats.totalStorage > 0
                       ? used * 100 / _stats.totalStorage
                       : 0,
-                  color: kPrimary,
+                  color: AppColors.primary(context),
                   trailing: formatBytes(used),
                 ),
                 MetricBar(
@@ -611,7 +675,7 @@ class _StorageScreenState extends State<StorageScreen> {
                   percent: _stats.totalStorage > 0
                       ? _stats.freeStorage * 100 / _stats.totalStorage
                       : 0,
-                  color: kMint,
+                  color: AppColors.mint(context),
                   trailing: formatBytes(_stats.freeStorage),
                 ),
               ],
@@ -663,12 +727,17 @@ class _Row extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Expanded(child: Text(label, style: const TextStyle(fontSize: 13))),
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(fontSize: 13, color: AppColors.ink(context)),
+              ),
+            ),
             Text(
               value,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 13,
-                color: kPrimary,
+                color: AppColors.primary(context),
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -710,10 +779,13 @@ class _LogScreenState extends State<LogScreen> {
             title: 'Journal des nettoyages',
             icon: Icons.article,
             child: _entries.isEmpty
-                ? const Text(
+                ? Text(
                     'Aucune action enregistrée. Lance un nettoyage pour voir '
                     'chaque étape écrite ici.',
-                    style: TextStyle(fontSize: 13, color: Colors.black54),
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: AppColors.muted(context),
+                    ),
                   )
                 : Column(
                     children: _entries.map(
@@ -721,7 +793,7 @@ class _LogScreenState extends State<LogScreen> {
                         margin: const EdgeInsets.only(bottom: 8),
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: kBackground,
+                          color: AppColors.backgroundDeep(context),
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Column(
@@ -729,10 +801,10 @@ class _LogScreenState extends State<LogScreen> {
                           children: [
                             Text(
                               '${e.time} · ${e.action}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w700,
-                                color: kPrimary,
+                                color: AppColors.primary(context),
                               ),
                             ),
                             const SizedBox(height: 4),
@@ -788,7 +860,10 @@ class AboutScreen extends StatelessWidget {
           builder: (context, status, _) => SectionCard(
             title: 'Mises à jour automatiques',
             icon: Icons.cloud_download,
-            child: Text(status, style: const TextStyle(fontSize: 13)),
+            child: Text(
+              status,
+              style: TextStyle(fontSize: 13, color: AppColors.ink(context)),
+            ),
           ),
         ),
         SectionCard(
@@ -820,6 +895,20 @@ class AboutScreen extends StatelessWidget {
                 updateBusy.value = false;
               }
             },
+          ),
+        ),
+        ValueListenableBuilder<bool>(
+          valueListenable: ThemeSettings.dark,
+          builder: (context, isDark, _) => SectionCard(
+            title: 'Apparence',
+            icon: isDark ? Icons.dark_mode : Icons.light_mode,
+            child: AccessibleSwitchTile(
+              value: isDark,
+              onChanged: (v) => ThemeSettings.setDarkMode(v),
+              title: 'Thème sombre doré',
+              subtitle: 'Fond sombre chaud et or clair · le clair reste le défaut',
+              icon: isDark ? Icons.dark_mode : Icons.light_mode,
+            ),
           ),
         ),
         ValueListenableBuilder<bool>(
@@ -894,6 +983,31 @@ class AboutScreen extends StatelessWidget {
             ],
           ),
         ),
+        SectionCard(
+          title: 'Ce que l’application ne fait pas',
+          icon: Icons.visibility_off_outlined,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: const [
+              _Bullet('Pas de root : aucun accès à /data ni au /cache système'),
+              _Bullet('Pas de fermeture des processus des autres applications '
+                  '(leur mémoire est seulement lue et affichée)'),
+              _Bullet('Pas de suppression des dossiers privés des autres apps'),
+              _Bullet('Pas d’installation silencieuse d’APK : la confirmation '
+                  'système Android est toujours obligatoire'),
+              _Bullet('Pas de télémétrie : aucune donnée n’est envoyée ; seul '
+                  'GitHub Releases est contacté pour vérifier les mises à jour'),
+              _Bullet('Autorisation « Tous les fichiers » '
+                  '(MANAGE_EXTERNAL_STORAGE) : demandée via l’écran Android '
+                  'officiel, utilisée uniquement pour les caches publics et '
+                  'les fichiers que tu sélectionnes'),
+              _Bullet('Corbeille / quarantaine : les fichiers choisis sont '
+                  'déplacés dans le stockage interne de l’application '
+                  '(filesDir/quarantine) et peuvent être restaurés ; la '
+                  'suppression définitive, elle, est irréversible'),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -907,10 +1021,16 @@ class _Bullet extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.only(bottom: 8),
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Icon(Icons.check_circle, color: kMint, size: 16),
+            Icon(Icons.check_circle, color: AppColors.mint(context), size: 16),
             const SizedBox(width: 8),
-            Expanded(child: Text(text, style: const TextStyle(fontSize: 13))),
+            Expanded(
+              child: Text(
+                text,
+                style: TextStyle(fontSize: 13, color: AppColors.ink(context)),
+              ),
+            ),
           ],
         ),
       );

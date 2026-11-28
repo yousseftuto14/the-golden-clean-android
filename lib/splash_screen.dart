@@ -39,7 +39,7 @@ class _GoldenSplashScreenState extends State<GoldenSplashScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: kBackground,
+      backgroundColor: AppColors.background(context),
       body: Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -66,32 +66,33 @@ class _GoldenSplashScreenState extends State<GoldenSplashScreen> {
             Text(
               AppConfig.appName,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: kInk,
+              style: TextStyle(
+                color: AppColors.ink(context),
                 fontSize: 27,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 0.4,
               ),
             ),
             const SizedBox(height: 8),
-            const Text(
+            Text(
               'Nettoyage propre · rapide · sûr',
               textAlign: TextAlign.center,
-              style: TextStyle(color: kPrimary, fontSize: 14),
+              style: TextStyle(color: AppColors.primary(context), fontSize: 14),
             ),
             const SizedBox(height: 34),
             SizedBox(
               width: 150,
               child: LinearProgressIndicator(
                 minHeight: 4,
-                backgroundColor: kGoldLight,
-                valueColor: const AlwaysStoppedAnimation<Color>(kGold),
+                backgroundColor: AppColors.goldLight(context),
+                valueColor:
+                    AlwaysStoppedAnimation<Color>(AppColors.gold(context)),
               ),
             ),
             const SizedBox(height: 20),
-            const Text(
+            Text(
               'Version ${AppConfig.version}',
-              style: TextStyle(color: kInk, fontSize: 11),
+              style: TextStyle(color: AppColors.ink(context), fontSize: 11),
             ),
           ],
         ),

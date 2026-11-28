@@ -57,8 +57,8 @@ class AccessibleIconButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final resolved = destructive
-        ? const Color(0xFFD81B60)
-        : (color ?? kPrimary);
+        ? AppColors.destructive(context)
+        : (color ?? AppColors.primary(context));
     return Semantics(
       button: true,
       enabled: onPressed != null,
@@ -108,9 +108,11 @@ class AccessibleButton extends StatelessWidget {
     final semanticLabel = tooltip ?? label;
     final enabled = onPressed != null && !busy;
     final background = destructive
-        ? const Color(0xFFD81B60)
-        : (filled ? kPrimary : Colors.white);
-    final foreground = (destructive || filled) ? Colors.white : kPrimary;
+        ? AppColors.destructive(context)
+        : (filled ? AppColors.primary(context) : AppColors.surface(context));
+    final foreground = (destructive || filled)
+        ? AppColors.onPrimary(context)
+        : AppColors.primary(context);
 
     final style = filled || destructive
         ? ElevatedButton.styleFrom(
@@ -125,7 +127,7 @@ class AccessibleButton extends StatelessWidget {
           )
         : OutlinedButton.styleFrom(
             foregroundColor: foreground,
-            side: BorderSide(color: kPrimary.withAlpha(90)),
+            side: BorderSide(color: AppColors.primary(context).withAlpha(90)),
             minimumSize: const Size(72, kMinTouchTarget),
             padding: const EdgeInsets.symmetric(horizontal: 16),
             shape: RoundedRectangleBorder(
@@ -137,10 +139,15 @@ class AccessibleButton extends StatelessWidget {
         ? ElevatedButton(
             onPressed: null,
             style: style,
-            child: const SizedBox(
+            child: SizedBox(
               width: 18,
               height: 18,
-              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: (filled || destructive)
+                    ? AppColors.onPrimary(context)
+                    : AppColors.primary(context),
+              ),
             ),
           )
         : filled || destructive
@@ -176,7 +183,7 @@ class AccessibleCheckboxTile extends StatelessWidget {
   final String title;
   final String subtitle;
   final IconData icon;
-  final Color iconColor;
+  final Color? iconColor;
 
   const AccessibleCheckboxTile({
     super.key,
@@ -185,11 +192,12 @@ class AccessibleCheckboxTile extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.icon,
-    this.iconColor = kSky,
+    this.iconColor,
   });
 
   @override
   Widget build(BuildContext context) {
+    final iconTint = iconColor ?? AppColors.sky(context);
     return Semantics(
       checked: value,
       enabled: onChanged != null,
@@ -202,8 +210,8 @@ class AccessibleCheckboxTile extends StatelessWidget {
             HapticSettings.tap();
             onChanged?.call(v);
           },
-          activeColor: kPrimary,
-          secondary: Icon(icon, color: iconColor, size: 24),
+          activeColor: AppColors.primary(context),
+          secondary: Icon(icon, color: iconTint, size: 24),
           title: Text(
             title,
             style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
@@ -246,8 +254,8 @@ class AccessibleSwitchTile extends StatelessWidget {
             HapticSettings.light();
             onChanged(v);
           },
-          activeColor: kPrimary,
-          secondary: Icon(icon, color: kPrimary, size: 24),
+          activeColor: AppColors.primary(context),
+          secondary: Icon(icon, color: AppColors.primary(context), size: 24),
           title: Text(title, style: const TextStyle(fontSize: 13)),
           subtitle: Text(subtitle, style: const TextStyle(fontSize: 11)),
         ),

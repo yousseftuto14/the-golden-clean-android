@@ -1,19 +1,22 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import 'clean_history.dart';
 import 'config.dart';
 import 'screens.dart';
 import 'services.dart';
 import 'splash_screen.dart';
 import 'state.dart';
+import 'theme.dart';
 import 'tools_screen.dart';
 import 'ui_kit.dart';
 import 'update_dialog.dart';
-import 'widgets.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await HapticSettings.load();
+  await ThemeSettings.load();
+  await cleanHistory.load();
   runApp(const TheGoldenCleanApp());
 }
 
@@ -22,33 +25,18 @@ class TheGoldenCleanApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: AppConfig.appName,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: kGold,
-          primary: kPrimary,
-          secondary: kGold,
-          tertiary: kMint,
-          surface: Colors.white,
-        ),
-        scaffoldBackgroundColor: kBackground,
-        appBarTheme: const AppBarTheme(
-          backgroundColor: kPrimary,
-          foregroundColor: Color(0xFFFFF9E6),
-          elevation: 0,
-          centerTitle: true,
-        ),
-        bottomNavigationBarTheme: const BottomNavigationBarThemeData(
-          selectedItemColor: kPrimary,
-          unselectedItemColor: Color(0xFF8C7A55),
-          backgroundColor: Colors.white,
-          type: BottomNavigationBarType.fixed,
-        ),
+    // La bascule de thème est appliquée au MaterialApp sans reconstruire
+    // la navigation : le splash et les dialogues restent inchangés.
+    return ValueListenableBuilder<bool>(
+      valueListenable: ThemeSettings.dark,
+      builder: (context, isDark, _) => MaterialApp(
+        debugShowCheckedModeBanner: false,
+        title: AppConfig.appName,
+        theme: buildLightTheme(),
+        darkTheme: buildDarkTheme(),
+        themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+        home: const GoldenSplashScreen(child: MainShell()),
       ),
-      home: const GoldenSplashScreen(child: MainShell()),
     );
   }
 }
