@@ -21,6 +21,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import io.flutter.embedding.engine.plugins.FlutterPlugin
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
@@ -33,6 +34,8 @@ import java.util.concurrent.TimeUnit
 
 class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private lateinit var channel: MethodChannel
+    private var progressChannel: EventChannel? = null
+    private var progressSink: EventChannel.EventSink? = null
     private lateinit var context: Context
     private val executor = Executors.newSingleThreadExecutor()
     private var lastScan: MutableMap<String, List<File>> = mutableMapOf()
@@ -46,11 +49,52 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         context = binding.applicationContext
         channel = MethodChannel(binding.binaryMessenger, "com.youssef.tuto14/stats")
         channel.setMethodCallHandler(this)
+        // Progression réelle des analyses, canal distinct du canal des stats.
+        progressChannel = EventChannel(binding.binaryMessenger, TOOLS_PROGRESS_CHANNEL)
+        progressChannel?.setStreamHandler(object : EventChannel.StreamHandler {
+            override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+                progressSink = events
+            }
+
+            override fun onCancel(arguments: Any?) {
+                progressSink = null
+            }
+        })
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         channel.setMethodCallHandler(null)
+        progressChannel?.setStreamHandler(null)
+        progressChannel = null
+        progressSink = null
         executor.shutdown()
+    }
+
+    /** Progression honnête : nombre réel de fichiers examinés, jamais un pourcentage inventé. */
+    private fun emitProgress(done: Int, phase: String) {
+        try {
+            progressSink?.success(mapOf("phase" to phase, "done" to done))
+        } catch (_: Exception) {
+        }
+    }
+
+    /** Aucune erreur ne doit rester silencieuse : Dart reçoit toujours un code lisible. */
+    private fun safeCall(result: MethodChannel.Result, method: String, block: () -> Any?) {
+        try {
+            result.success(block())
+        } catch (e: SecurityException) {
+            result.error(
+                "PERMISSION_DENIED",
+                e.message ?: "Accès refusé par Android pendant $method.",
+                null,
+            )
+        } catch (e: Exception) {
+            result.error(
+                "OPERATION_FAILED",
+                e.message ?: "Échec de $method.",
+                null,
+            )
+        }
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -89,38 +133,25 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             "getAppInfo" -> result.success(getAppInfo())
             "installApk" -> result.success(installApk(call.argument<String>("path")))
             "openUrl" -> result.success(openUrl(call.argument<String>("url")))
-            "scanDuplicates" -> result.success(scanDuplicates())
-            "scanLargeFiles" -> result.success(scanLargeFiles())
-            "deletePaths" -> {
-                val paths = call.argument<List<String>>("paths") ?: emptyList()
-                val pair = deletePaths(paths)
-                result.success(
-                    mapOf(
-                        "freedBytes" to pair.first,
-                        "deletedFiles" to pair.second,
-                        "entries" to listOf(
-                            mapOf(
-                                "time" to dateFormat.format(Date()),
-                                "action" to "SUPPRESSION",
-                                "detail" to "${pair.second} element(s), ${formatBytes(pair.first)}",
-                            )
-                        ),
-                    )
-                )
+            "scanDuplicates" -> safeCall(result, "scanDuplicates") { scanDuplicates() }
+            "scanLargeFiles" -> safeCall(result, "scanLargeFiles") { scanLargeFiles() }
+            "deletePaths" -> safeCall(result, "deletePaths") {
+                deletePaths(call.argument<List<String>>("paths") ?: emptyList())
             }
-            "getWhitelist" -> result.success(getWhitelist())
-            "setWhitelist" -> {
-                val paths = call.argument<List<String>>("paths") ?: emptyList()
-                result.success(setWhitelist(paths))
+            "getWhitelist" -> safeCall(result, "getWhitelist") { getWhitelist() }
+            "setWhitelist" -> safeCall(result, "setWhitelist") {
+                setWhitelist(call.argument<List<String>>("paths") ?: emptyList())
             }
-            "quarantineFile" -> result.success(
+            "quarantineFile" -> safeCall(result, "quarantineFile") {
                 quarantineFile(call.argument<String>("path") ?: "")
-            )
-            "restoreQuarantine" -> result.success(
+            }
+            "restoreQuarantine" -> safeCall(result, "restoreQuarantine") {
                 restoreQuarantine(call.argument<String>("name") ?: "")
-            )
-            "exportLog" -> result.success(exportLog(call.argument<String>("format") ?: "txt"))
-            "getQuarantine" -> result.success(getQuarantine())
+            }
+            "exportLog" -> safeCall(result, "exportLog") {
+                exportLog(call.argument<String>("format") ?: "txt")
+            }
+            "getQuarantine" -> safeCall(result, "getQuarantine") { getQuarantine() }
             "getVersionHistory" -> result.success(getVersionHistory())
             else -> result.notImplemented()
         }
@@ -603,63 +634,140 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         ).filter { it.exists() }
     }
 
-    private fun sha256(file: File): String {
+    /**
+     * Hachage par blocs de 8 Mo : aucun fichier n'est chargé en mémoire d'un
+     * coup. Le digest est réinitialisé pour chaque fichier. Renvoie null si la
+     * lecture échoue, afin que l'appelant puisse compter les fichiers ignorés.
+     */
+    private fun sha256(file: File): String? {
         val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(64 * 1024)
-            while (true) {
-                val read = input.read(buffer)
-                if (read < 0) break
-                digest.update(buffer, 0, read)
+        digest.reset()
+        val buffer = ByteArray(HASH_CHUNK_BYTES)
+        try {
+            file.inputStream().use { input ->
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    if (read > 0) digest.update(buffer, 0, read)
+                }
             }
+        } catch (e: Exception) {
+            return null
         }
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    private fun scanDuplicates(): List<Map<String, Any>> {
-        if (!hasStorageAccess()) return emptyList()
-        val groups = HashMap<String, MutableList<File>>()
-        for (root in publicRoots()) {
-            root.walkTopDown().maxDepth(4).filter { it.isFile && it.length() in 4096..(512L * 1024 * 1024) }
-                .forEach { file ->
-                    val key = "${file.length()}:${sha256(file)}"
-                    groups.getOrPut(key) { mutableListOf() }.add(file)
-                }
-        }
-        val result = mutableListOf<Map<String, Any>>()
-        groups.values.filter { it.size > 1 }.take(40).forEach { files ->
-            result.add(
-                mapOf(
-                    "hash" to sha256(files.first()),
-                    "size" to files.first().length(),
-                    "count" to files.size,
-                    "paths" to files.take(12).map { it.absolutePath },
-                    "modified" to files.first().lastModified(),
-                )
+    private val storageAccessMessage: String
+        get() = "Autorisation « Tous les fichiers » non accordée : aucun dossier " +
+            "public n'est lisible. Ouvre les réglages depuis À propos."
+
+    private fun scanDuplicates(): Map<String, Any?> {
+        if (!hasStorageAccess()) {
+            return mapOf(
+                "items" to emptyList<Any>(),
+                "scanned" to 0,
+                "skipped" to 0,
+                "truncated" to false,
+                "hasAccess" to false,
+                "error" to storageAccessMessage,
             )
         }
-        return result.sortedByDescending { it["size"] as Long }
+        val groups = HashMap<String, MutableList<File>>()
+        var scanned = 0
+        var skipped = 0
+        var truncated = false
+        outer@ for (root in publicRoots()) {
+            for (file in root.walkTopDown().maxDepth(4)) {
+                if (!file.isFile) continue
+                if (scanned >= MAX_FILES_SCANNED) {
+                    truncated = true
+                    break@outer
+                }
+                val size = try { file.length() } catch (e: Exception) { skipped++; continue }
+                if (size < MIN_DUPLICATE_BYTES || size > MAX_DUPLICATE_BYTES) continue
+                if (isWhitelisted(file.absolutePath)) continue
+                val hash = sha256(file)
+                if (hash == null) {
+                    skipped++
+                    continue
+                }
+                scanned++
+                groups.getOrPut("$size:$hash") { mutableListOf() }.add(file)
+                if (scanned % 25 == 0) emitProgress(scanned, "doublons")
+            }
+        }
+        emitProgress(scanned, "doublons")
+        val items = groups.entries
+            .filter { it.value.size > 1 }
+            .sortedByDescending { it.value.firstOrNull()?.length() ?: 0L }
+            .take(MAX_DUPLICATE_GROUPS)
+            .map { (key, files) ->
+                mapOf(
+                    "hash" to key.substringAfter(':'),
+                    "size" to (key.substringBefore(':').toLongOrNull() ?: 0L),
+                    "count" to files.size,
+                    "paths" to files.take(MAX_PATHS_PER_GROUP).map { it.absolutePath },
+                    "modified" to (files.firstOrNull()?.lastModified() ?: 0L),
+                )
+            }
+        return mapOf(
+            "items" to items,
+            "scanned" to scanned,
+            "skipped" to skipped,
+            "truncated" to truncated,
+            "hasAccess" to true,
+            "error" to null,
+        )
     }
 
-    private fun scanLargeFiles(): List<Map<String, Any>> {
-        if (!hasStorageAccess()) return emptyList()
-        val cutoff = System.currentTimeMillis() - 180L * 24 * 60 * 60 * 1000
-        val result = mutableListOf<Map<String, Any>>()
-        for (root in publicRoots()) {
-            root.walkTopDown().maxDepth(5).filter { it.isFile && it.length() >= 25L * 1024 * 1024 }
-                .forEach { file ->
-                    result.add(
-                        mapOf(
-                            "path" to file.absolutePath,
-                            "name" to file.name,
-                            "size" to file.length(),
-                            "modified" to file.lastModified(),
-                            "old" to (file.lastModified() < cutoff),
-                        )
-                    )
-                }
+    private fun scanLargeFiles(): Map<String, Any?> {
+        if (!hasStorageAccess()) {
+            return mapOf(
+                "items" to emptyList<Any>(),
+                "scanned" to 0,
+                "skipped" to 0,
+                "truncated" to false,
+                "hasAccess" to false,
+                "error" to storageAccessMessage,
+            )
         }
-        return result.sortedByDescending { it["size"] as Long }.take(60)
+        val cutoff = System.currentTimeMillis() - LARGE_FILE_AGE_DAYS * 24 * 60 * 60 * 1000
+        val items = mutableListOf<Map<String, Any>>()
+        var scanned = 0
+        var skipped = 0
+        var truncated = false
+        outer@ for (root in publicRoots()) {
+            for (file in root.walkTopDown().maxDepth(5)) {
+                if (!file.isFile) continue
+                if (scanned >= MAX_FILES_SCANNED) {
+                    truncated = true
+                    break@outer
+                }
+                val size = try { file.length() } catch (e: Exception) { skipped++; continue }
+                if (size < MIN_LARGE_BYTES) continue
+                if (isWhitelisted(file.absolutePath)) continue
+                scanned++
+                items.add(
+                    mapOf(
+                        "path" to file.absolutePath,
+                        "name" to file.name,
+                        "size" to size,
+                        "modified" to file.lastModified(),
+                        "old" to (file.lastModified() < cutoff),
+                    )
+                )
+                if (scanned % 25 == 0) emitProgress(scanned, "gros fichiers")
+            }
+        }
+        emitProgress(scanned, "gros fichiers")
+        return mapOf(
+            "items" to items.sortedByDescending { it["size"] as Long }.take(MAX_LARGE_FILES),
+            "scanned" to scanned,
+            "skipped" to skipped,
+            "truncated" to truncated,
+            "hasAccess" to true,
+            "error" to null,
+        )
     }
 
     private fun whitelistFile() = File(context.filesDir, "clean_whitelist.txt")
@@ -670,32 +778,58 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     }
 
     private fun setWhitelist(paths: List<String>): Boolean {
-        return try {
-            whitelistFile().writeText(paths.filter { it.isNotBlank() }.distinct().joinToString("\n"))
-            true
-        } catch (_: Exception) {
-            false
-        }
+        whitelistFile().writeText(
+            paths.filter { it.isNotBlank() }.distinct().joinToString("\n")
+        )
+        return true
     }
 
     private fun isWhitelisted(path: String): Boolean = getWhitelist().any { path.startsWith(it) }
 
-    private fun deletePaths(paths: List<String>): Pair<Long, Int> {
+    /** Vrai uniquement pour les dossiers publics autorisés, jamais /data ni /cache système. */
+    private fun isAllowedPublicPath(path: String): Boolean {
+        val canonical = try { File(path).canonicalPath } catch (e: Exception) { return false }
+        if (isWhitelisted(canonical)) return false
+        return publicRoots().any { root ->
+            val base = try { root.canonicalPath } catch (e: Exception) { return@any false }
+            canonical == base || canonical.startsWith(base + File.separator)
+        }
+    }
+
+    private fun allowedPublicFile(path: String): File? {
+        if (!isAllowedPublicPath(path)) return null
+        val file = File(path)
+        return if (file.exists() && file.isFile) file else null
+    }
+
+    private fun deletePaths(paths: List<String>): Map<String, Any?> {
+        if (!hasStorageAccess()) {
+            return mapOf("freed" to 0L, "count" to 0, "skipped" to paths.size, "error" to storageAccessMessage)
+        }
         var freed = 0L
         var count = 0
+        var skipped = 0
         for (raw in paths) {
-            val file = File(raw)
-            val canonical = try { file.canonicalPath } catch (_: Exception) { continue }
-            if (isWhitelisted(canonical)) continue
-            if (!file.exists() || !file.isFile) continue
+            val file = allowedPublicFile(raw)
+            if (file == null) {
+                skipped++
+                continue
+            }
             val size = file.length()
             if (file.delete()) {
                 freed += size
-                count += 1
+                count++
                 appendLog("SUPPRESSION", "${file.name} (${formatBytes(size)})")
+            } else {
+                skipped++
             }
         }
-        return Pair(freed, count)
+        return mapOf(
+            "freed" to freed,
+            "count" to count,
+            "skipped" to skipped,
+            "error" to null,
+        )
     }
 
     private fun quarantineDir(): File {
@@ -704,38 +838,56 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         return dir
     }
 
-    private fun quarantineFile(path: String): Boolean {
-        val source = File(path)
-        if (!source.exists() || !source.isFile) return false
-        val canonical = try { source.canonicalPath } catch (_: Exception) { return false }
-        if (isWhitelisted(canonical)) return false
+    private fun quarantineFile(path: String): Map<String, Any?> {
+        if (!hasStorageAccess()) return mapOf("ok" to false, "error" to storageAccessMessage)
+        val source = allowedPublicFile(path)
+            ?: return mapOf(
+                "ok" to false,
+                "error" to "Chemin refusé : hors des dossiers publics autorisés ou présent dans la whitelist.",
+            )
         val target = File(quarantineDir(), "${System.currentTimeMillis()}_${source.name}")
+        val origin = File(target.absolutePath + ".origin")
         return try {
-            File(target.absolutePath + ".origin").writeText(source.absolutePath)
-            val ok = source.renameTo(target)
-            if (ok) appendLog("QUARANTAINE", source.name)
-            ok
-        } catch (_: Exception) {
-            false
+            origin.writeText(source.absolutePath)
+            if (source.renameTo(target)) {
+                appendLog("QUARANTAINE", source.name)
+                mapOf("ok" to true, "error" to null)
+            } else {
+                origin.delete()
+                mapOf("ok" to false, "error" to "Déplacement impossible : fichier verrouillé ou stockage différent.")
+            }
+        } catch (e: Exception) {
+            origin.delete()
+            mapOf("ok" to false, "error" to (e.message ?: "Mise en quarantaine impossible."))
         }
     }
 
-    private fun restoreQuarantine(name: String): Boolean {
+    private fun restoreQuarantine(name: String): Map<String, Any?> {
         val safeName = File(name).name
+        if (safeName != name || safeName.isEmpty()) {
+            return mapOf("ok" to false, "error" to "Nom de fichier invalide.")
+        }
         val stored = File(quarantineDir(), safeName)
         val originFile = File(stored.absolutePath + ".origin")
-        if (!stored.exists() || !originFile.exists()) return false
+        if (!stored.exists() || !originFile.exists()) {
+            return mapOf("ok" to false, "error" to "Fichier en quarantaine introuvable.")
+        }
         return try {
-            val original = File(originFile.readText().trim())
+            val originalPath = originFile.readText().trim()
+            if (!isAllowedPublicPath(originalPath)) {
+                return mapOf("ok" to false, "error" to "Chemin d'origine refusé (hors dossiers publics autorisés).")
+            }
+            val original = File(originalPath)
             original.parentFile?.mkdirs()
-            val ok = stored.renameTo(original)
-            if (ok) {
+            if (stored.renameTo(original)) {
                 originFile.delete()
                 appendLog("RESTAURATION", original.name)
+                mapOf("ok" to true, "error" to null)
+            } else {
+                mapOf("ok" to false, "error" to "Restauration impossible : fichier déjà présent ou emplacement inaccessible.")
             }
-            ok
-        } catch (_: Exception) {
-            false
+        } catch (e: Exception) {
+            mapOf("ok" to false, "error" to (e.message ?: "Restauration impossible."))
         }
     }
 
@@ -750,7 +902,11 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         value.replace("\\", "\\\\").replace("\"", "\\\"")
 
     private fun exportLog(format: String): String {
-        val lines = if (logFile.exists()) logFile.readLines().filter { it.isNotBlank() } else emptyList()
+        // Lecture en flux : le journal peut grandir, on ne le charge pas d'un coup.
+        val lines = mutableListOf<String>()
+        if (logFile.exists()) {
+            logFile.forEachLine { line -> if (line.isNotBlank()) lines.add(line) }
+        }
         return when (format.lowercase(Locale.getDefault())) {
             "json" -> lines.joinToString(prefix = "[", postfix = "]") { raw ->
                 val parts = raw.split("|", limit = 3)
@@ -792,5 +948,21 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     companion object {
         const val CHANNEL_ID = "youssef_tuto14_updates"
+
+        // Canal de progression distinct : aucun canal existant n'est écrasé.
+        private const val TOOLS_PROGRESS_CHANNEL = "com.youssef.tuto14/tools-progress"
+
+        // Hachage par blocs de 8 Mo, jamais un fichier entier en mémoire.
+        private const val HASH_CHUNK_BYTES = 8 * 1024 * 1024
+
+        // Limites explicites : temps de réponse borné, pas de blocage du canal.
+        private const val MIN_DUPLICATE_BYTES = 4096L
+        private const val MAX_DUPLICATE_BYTES = 64L * 1024 * 1024
+        private const val MIN_LARGE_BYTES = 25L * 1024 * 1024
+        private const val LARGE_FILE_AGE_DAYS = 180L
+        private const val MAX_FILES_SCANNED = 4000
+        private const val MAX_DUPLICATE_GROUPS = 40
+        private const val MAX_LARGE_FILES = 60
+        private const val MAX_PATHS_PER_GROUP = 12
     }
 }

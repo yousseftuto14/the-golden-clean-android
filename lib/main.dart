@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 
 import 'clean_history.dart';
 import 'config.dart';
+import 'global_search.dart';
+import 'hibernation.dart';
 import 'screens.dart';
 import 'services.dart';
 import 'splash_screen.dart';
@@ -98,6 +100,7 @@ class _MainShellState extends State<MainShell> {
   @override
   void initState() {
     super.initState();
+    _openFromWidget();
     _autoUpdate();
     KioskSettings.enabled.addListener(_onKioskChanged);
     _applyKioskUi(KioskSettings.enabled.value);
@@ -150,6 +153,21 @@ class _MainShellState extends State<MainShell> {
       ),
     );
     if (confirmed == true) await KioskSettings.setEnabled(false);
+  }
+
+  /// Le widget demande l'ouverture de l'écran Hibernation quand le service
+  /// d'accessibilité n'est pas actif. La demande est consommée une seule fois.
+  Future<void> _openFromWidget() async {
+    final requested = await HibernationService.takeOpenRequest();
+    if (!requested || !mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => const HibernationScreen(),
+        ),
+      );
+    });
   }
 
   Future<void> _autoUpdate() async {
@@ -210,7 +228,7 @@ class _MainShellState extends State<MainShell> {
         appBar: kiosk
             ? null
             : AppBar(
-                title: const Text(AppConfig.appName),
+                title: const GlobalSearchField(),
                 actions: [
                   AccessibleIconButton(
                     icon: Icons.info,
@@ -252,6 +270,10 @@ class _MainShellState extends State<MainShell> {
                     ],
                   ),
                 ),
+              ),
+            if (!kiosk)
+              GlobalSearchResults(
+                onSelect: (tab) => setState(() => _index = tab),
               ),
             Expanded(
               child: FocusTraversalGroup(

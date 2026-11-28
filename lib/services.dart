@@ -14,6 +14,86 @@ import 'models.dart';
 import 'theme.dart';
 import 'ui_kit.dart';
 
+/// Résultat d'une analyse d'outils. Les erreurs sont explicites : aucune
+/// liste vide n'est renvoyée pour masquer un échec natif.
+@immutable
+class ToolScanResult {
+  final List<Map<String, dynamic>> items;
+  final int scanned;
+  final int skipped;
+  final bool truncated;
+  final bool hasAccess;
+  final String? error;
+
+  const ToolScanResult({
+    required this.items,
+    required this.scanned,
+    required this.skipped,
+    required this.truncated,
+    required this.hasAccess,
+    required this.error,
+  });
+
+  factory ToolScanResult.failure(String message) => ToolScanResult(
+        items: const <Map<String, dynamic>>[],
+        scanned: 0,
+        skipped: 0,
+        truncated: false,
+        hasAccess: false,
+        error: message,
+      );
+
+  bool get ok => error == null;
+}
+
+/// Résultat d'une action (suppression, quarantaine, restauration, réglage).
+@immutable
+class ToolActionResult {
+  final bool ok;
+  final int count;
+  final int skipped;
+  final int freedBytes;
+  final String? error;
+
+  const ToolActionResult({
+    required this.ok,
+    required this.count,
+    required this.skipped,
+    required this.freedBytes,
+    required this.error,
+  });
+
+  factory ToolActionResult.failure(String message) => ToolActionResult(
+        ok: false,
+        count: 0,
+        skipped: 0,
+        freedBytes: 0,
+        error: message,
+      );
+
+  factory ToolActionResult.success({
+    int count = 0,
+    int skipped = 0,
+    int freedBytes = 0,
+  }) =>
+      ToolActionResult(
+        ok: true,
+        count: count,
+        skipped: skipped,
+        freedBytes: freedBytes,
+        error: null,
+      );
+}
+
+/// Événement de progression réelle émis par le plugin pendant une analyse.
+@immutable
+class ToolProgress {
+  final String phase;
+  final int done;
+
+  const ToolProgress({required this.phase, required this.done});
+}
+
 /// Pont natif vers le plugin Android (RAM, CPU, réseau, stockage, batterie…).
 class StatsService {
   static const MethodChannel _channel = MethodChannel(AppConfig.channel);
@@ -174,42 +254,96 @@ class StatsService {
     }
   }
 
-  static Future<List<Map<String, dynamic>>> scanDuplicates() async {
+  /// Progression réelle des analyses (nombre de fichiers examinés).
+  static const EventChannel _progressChannel =
+      EventChannel('com.youssef.tuto14/tools-progress');
+
+  static Stream<ToolProgress> get toolProgress =>
+      _progressChannel.receiveBroadcastStream().map((raw) {
+        final map = raw is Map
+            ? raw.map((k, v) => MapEntry<String, dynamic>(k.toString(), v))
+            : <String, dynamic>{};
+        return ToolProgress(
+          phase: (map['phase'] as String?) ?? '',
+          done: (map['done'] as num?)?.toInt() ?? 0,
+        );
+      });
+
+  static Map<String, dynamic> _stringMap(dynamic raw) => raw is Map
+      ? raw.map((k, v) => MapEntry<String, dynamic>(k.toString(), v))
+      : <String, dynamic>{};
+
+  static String? _errorText(dynamic raw) {
+    final value = raw is String ? raw.trim() : '';
+    return value.isEmpty ? null : value;
+  }
+
+  static ToolScanResult _parseScan(Map<dynamic, dynamic>? raw) {
+    final map = _stringMap(raw);
+    final items = (map['items'] as List?)
+            ?.whereType<Map<dynamic, dynamic>>()
+            .map(_stringMap)
+            .toList() ??
+        <Map<String, dynamic>>[];
+    return ToolScanResult(
+      items: items,
+      scanned: (map['scanned'] as num?)?.toInt() ?? 0,
+      skipped: (map['skipped'] as num?)?.toInt() ?? 0,
+      truncated: map['truncated'] == true,
+      hasAccess: map['hasAccess'] == true,
+      error: _errorText(map['error']),
+    );
+  }
+
+  static Future<ToolScanResult> scanDuplicates() async {
     try {
-      final list = await _channel.invokeListMethod<dynamic>('scanDuplicates') ?? [];
-      return list
-          .whereType<Map<dynamic, dynamic>>()
-          .map((m) => m.map((k, v) => MapEntry<String, dynamic>(k.toString(), v)))
-          .toList();
+      return _parseScan(
+        await _channel.invokeMapMethod<dynamic, dynamic>('scanDuplicates'),
+      );
+    } on PlatformException catch (e) {
+      return ToolScanResult.failure(
+        e.message ?? 'Analyse des doublons impossible.',
+      );
     } catch (e) {
       debugPrint('scanDuplicates: $e');
-      return <Map<String, dynamic>>[];
+      return ToolScanResult.failure('Analyse des doublons impossible : $e');
     }
   }
 
-  static Future<List<Map<String, dynamic>>> scanLargeFiles() async {
+  static Future<ToolScanResult> scanLargeFiles() async {
     try {
-      final list = await _channel.invokeListMethod<dynamic>('scanLargeFiles') ?? [];
-      return list
-          .whereType<Map<dynamic, dynamic>>()
-          .map((m) => m.map((k, v) => MapEntry<String, dynamic>(k.toString(), v)))
-          .toList();
+      return _parseScan(
+        await _channel.invokeMapMethod<dynamic, dynamic>('scanLargeFiles'),
+      );
+    } on PlatformException catch (e) {
+      return ToolScanResult.failure(
+        e.message ?? 'Analyse des gros fichiers impossible.',
+      );
     } catch (e) {
       debugPrint('scanLargeFiles: $e');
-      return <Map<String, dynamic>>[];
+      return ToolScanResult.failure('Analyse des gros fichiers impossible : $e');
     }
   }
 
-  static Future<Map<String, dynamic>> deletePaths(List<String> paths) async {
+  static Future<ToolActionResult> deletePaths(List<String> paths) async {
     try {
-      final map = await _channel.invokeMapMethod<dynamic, dynamic>(
-        'deletePaths', {'paths': paths},
+      final map = _stringMap(
+        await _channel.invokeMapMethod<dynamic, dynamic>(
+          'deletePaths', {'paths': paths},
+        ),
       );
-      return map?.map((k, v) => MapEntry<String, dynamic>(k.toString(), v)) ??
-          <String, dynamic>{'freed': 0, 'count': 0};
+      final error = _errorText(map['error']);
+      if (error != null) return ToolActionResult.failure(error);
+      return ToolActionResult.success(
+        count: (map['count'] as num?)?.toInt() ?? 0,
+        skipped: (map['skipped'] as num?)?.toInt() ?? 0,
+        freedBytes: (map['freed'] as num?)?.toInt() ?? 0,
+      );
+    } on PlatformException catch (e) {
+      return ToolActionResult.failure(e.message ?? 'Suppression impossible.');
     } catch (e) {
       debugPrint('deletePaths: $e');
-      return <String, dynamic>{'freed': 0, 'count': 0};
+      return ToolActionResult.failure('Suppression impossible : $e');
     }
   }
 
@@ -217,9 +351,8 @@ class StatsService {
     try {
       final list = await _channel.invokeListMethod<dynamic>('getWhitelist') ?? [];
       return list.map((e) => e.toString()).toList();
-    } catch (e) {
-      debugPrint('getWhitelist: $e');
-      return <String>[];
+    } on PlatformException catch (e) {
+      throw FormatException(e.message ?? 'Lecture de la whitelist impossible.');
     }
   }
 
@@ -227,32 +360,50 @@ class StatsService {
     try {
       return await _channel.invokeMethod<bool>(
             'setWhitelist', {'paths': paths},
-          ) ?? false;
-    } catch (e) {
-      debugPrint('setWhitelist: $e');
-      return false;
+          ) ??
+          false;
+    } on PlatformException catch (e) {
+      throw FormatException(e.message ?? 'Écriture de la whitelist impossible.');
     }
   }
 
-  static Future<bool> quarantineFile(String path) async {
+  static Future<ToolActionResult> quarantineFile(String path) async {
     try {
-      return await _channel.invokeMethod<bool>(
-            'quarantineFile', {'path': path},
-          ) ?? false;
+      final map = _stringMap(
+        await _channel.invokeMapMethod<dynamic, dynamic>(
+          'quarantineFile', {'path': path},
+        ),
+      );
+      final error = _errorText(map['error']);
+      if (error != null) return ToolActionResult.failure(error);
+      return map['ok'] == true
+          ? ToolActionResult.success(count: 1)
+          : ToolActionResult.failure('Mise en quarantaine refusée.');
+    } on PlatformException catch (e) {
+      return ToolActionResult.failure(e.message ?? 'Quarantaine impossible.');
     } catch (e) {
       debugPrint('quarantineFile: $e');
-      return false;
+      return ToolActionResult.failure('Quarantaine impossible : $e');
     }
   }
 
-  static Future<bool> restoreQuarantine(String name) async {
+  static Future<ToolActionResult> restoreQuarantine(String name) async {
     try {
-      return await _channel.invokeMethod<bool>(
-            'restoreQuarantine', {'name': name},
-          ) ?? false;
+      final map = _stringMap(
+        await _channel.invokeMapMethod<dynamic, dynamic>(
+          'restoreQuarantine', {'name': name},
+        ),
+      );
+      final error = _errorText(map['error']);
+      if (error != null) return ToolActionResult.failure(error);
+      return map['ok'] == true
+          ? ToolActionResult.success(count: 1)
+          : ToolActionResult.failure('Restauration refusée.');
+    } on PlatformException catch (e) {
+      return ToolActionResult.failure(e.message ?? 'Restauration impossible.');
     } catch (e) {
       debugPrint('restoreQuarantine: $e');
-      return false;
+      return ToolActionResult.failure('Restauration impossible : $e');
     }
   }
 
@@ -260,20 +411,24 @@ class StatsService {
     try {
       final list = await _channel.invokeListMethod<String>('getQuarantine') ?? [];
       return list;
-    } catch (e) {
-      debugPrint('getQuarantine: $e');
-      return <String>[];
+    } on PlatformException catch (e) {
+      throw FormatException(e.message ?? 'Lecture de la quarantaine impossible.');
     }
   }
 
+  /// Renvoie le contenu brut, ou lève une [FormatException] lisible :
+  /// plus jamais de chaîne vide silencieuse en cas d'erreur native.
   static Future<String> exportLog(String format) async {
     try {
       return await _channel.invokeMethod<String>(
             'exportLog', {'format': format},
-          ) ?? '';
+          ) ??
+          '';
+    } on PlatformException catch (e) {
+      throw FormatException(e.message ?? 'Export du journal impossible.');
     } catch (e) {
       debugPrint('exportLog: $e');
-      return '';
+      throw FormatException('Export du journal impossible : $e');
     }
   }
 
@@ -303,7 +458,7 @@ class StatsService {
       return file.path;
     } catch (e) {
       debugPrint('exportLogToFile: $e');
-      return null;
+      throw FormatException('Écriture de l’export impossible : $e');
     }
   }
 
@@ -454,6 +609,30 @@ class UpdateService {
   }
 }
 
+/// Écrit un document HTML autonome dans
+/// `Téléchargements/The Golden Clean/rapport_<timestamp>.html`.
+/// Aucun réseau : le contenu est généré localement puis simplement enregistré.
+class ReportService {
+  ReportService._();
+
+  static Future<String?> exportHtmlToFile(String html) async {
+    try {
+      final base = await StatsService.getDownloadsDirectory();
+      final dir = Directory('$base${Platform.pathSeparator}The Golden Clean');
+      if (!await dir.exists()) await dir.create(recursive: true);
+      final stamp = DateTime.now().toIso8601String().replaceAll(':', '-');
+      final file = File(
+        '${dir.path}${Platform.pathSeparator}rapport_$stamp.html',
+      );
+      await file.writeAsString(html);
+      return file.path;
+    } catch (e) {
+      debugPrint('exportHtmlToFile: $e');
+      return null;
+    }
+  }
+}
+
 /// Résultat d'une validation d'import, avant toute écriture. [toApply] ne
 /// contient que des clés connues et validées ; [ignored] liste les clés
 /// inconnues, laissées intactes.
@@ -463,11 +642,16 @@ class SettingsImportPlan {
   final Map<String, Object> toApply;
   final List<String> ignored;
 
+  /// Vrai uniquement pour un ancien export non signé : l'interface doit alors
+  /// demander une confirmation explicite avant toute écriture.
+  final bool unsignedWarning;
+
   const SettingsImportPlan._({
     required this.ok,
     required this.message,
     required this.toApply,
     required this.ignored,
+    required this.unsignedWarning,
   });
 
   factory SettingsImportPlan.invalid(String message) => SettingsImportPlan._(
@@ -475,6 +659,7 @@ class SettingsImportPlan {
         message: message,
         toApply: const <String, Object>{},
         ignored: const <String>[],
+        unsignedWarning: false,
       );
 
   String get summary => toApply.keys.map(SettingsService.labelFor).join(', ');
@@ -500,6 +685,16 @@ class SettingsService {
   static const String prefCustomText = CustomThemeSettings.prefText;
   static const String prefTextScale = TextScaleSettings.prefKey;
   static const String prefKiosk = KioskSettings.prefKey;
+
+  /// Clé HMAC locale, générée une seule fois avec `Random.secure()`.
+  /// Stockée dans les SharedPreferences de l'application : ce n'est PAS un
+  /// keystore matériel (Android Keystore / hardware-backed). Elle n'est
+  /// jamais affichée, exportée ni synchronisée, mais une personne ayant accès
+  /// aux données de l'application peut la lire : la signature protège contre
+  /// une modification accidentelle du fichier, pas contre un attaquant local.
+  static const String prefExportSigningKey = 'export_hmac_key_v1';
+  static const String signatureAlgorithm = 'HMAC-SHA256';
+  static const int _signingKeyBytes = 32;
 
   /// Seules ces clés sont exportées : uniquement des réglages d'interface.
   /// Les jetons réseau, l'historique et le journal ne sont jamais inclus.
@@ -531,7 +726,62 @@ class SettingsService {
 
   static String labelFor(String key) => _labels[key] ?? key;
 
+  static String _hexEncode(List<int> bytes) =>
+      bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+
+  static List<int>? _hexDecode(String raw) {
+    if (!RegExp(r'^[0-9A-Fa-f]+$').hasMatch(raw) || raw.length.isOdd) {
+      return null;
+    }
+    final result = <int>[];
+    for (var i = 0; i < raw.length; i += 2) {
+      final byte = int.tryParse(raw.substring(i, i + 2), radix: 16);
+      if (byte == null) return null;
+      result.add(byte);
+    }
+    return result;
+  }
+
+  /// Clé locale persistée. Voir le commentaire de [prefExportSigningKey] :
+  /// ce n'est volontairement pas présenté comme un keystore matériel.
+  static Future<List<int>> _signingKey() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final stored = prefs.getString(prefExportSigningKey);
+      if (stored != null) {
+        final decoded = _hexDecode(stored);
+        if (decoded != null && decoded.length == _signingKeyBytes) return decoded;
+      }
+      final random = Random.secure();
+      final key = List<int>.generate(
+        _signingKeyBytes,
+        (_) => random.nextInt(256),
+        growable: false,
+      );
+      await prefs.setString(prefExportSigningKey, _hexEncode(key));
+      return key;
+    } catch (e) {
+      debugPrint('_signingKey: $e');
+      rethrow;
+    }
+  }
+
+  static String _sign(List<int> key, String payloadJson) =>
+      Hmac(sha256, key).convert(utf8.encode(payloadJson)).toString();
+
+  /// Comparaison en temps constant : aucune fuite par temps de réponse.
+  static bool _sameSignature(String a, String b) {
+    if (a.length != b.length) return false;
+    var diff = 0;
+    for (var i = 0; i < a.length; i++) {
+      diff |= a.codeUnitAt(i) ^ b.codeUnitAt(i);
+    }
+    return diff == 0;
+  }
+
   /// Écrit `Téléchargements/The Golden Clean/reglages_<timestamp>.json`.
+  /// Le fichier est une enveloppe signée HMAC-SHA256 ; la clé reste locale et
+  /// n'apparaît jamais dans le fichier.
   /// Renvoie null s'il n'y a aucun réglage à exporter ou en cas d'erreur.
   static Future<String?> exportSettingsToFile() async {
     try {
@@ -546,6 +796,13 @@ class SettingsService {
       }
       if (payload.isEmpty) return null;
 
+      final key = await _signingKey();
+      final envelope = <String, dynamic>{
+        'algorithm': signatureAlgorithm,
+        'signature': _sign(key, jsonEncode(payload)),
+        'payload': payload,
+      };
+
       final base = await StatsService.getDownloadsDirectory();
       final dir = Directory('$base${Platform.pathSeparator}The Golden Clean');
       if (!await dir.exists()) await dir.create(recursive: true);
@@ -554,7 +811,7 @@ class SettingsService {
         '${dir.path}${Platform.pathSeparator}reglages_$stamp.json',
       );
       await file.writeAsString(
-        const JsonEncoder.withIndent('  ').convert(payload),
+        const JsonEncoder.withIndent('  ').convert(envelope),
       );
       return file.path;
     } catch (e) {
@@ -579,19 +836,77 @@ class SettingsService {
     }
   }
 
-  /// Validation stricte, sans écriture. Les valeurs inconnues sont ignorées
-  /// (et donc pas écrasées), les valeurs connues doivent avoir le bon type.
-  static SettingsImportPlan parseSettingsJson(String raw) {
+  /// Vérifie l'enveloppe signée puis valide le contenu, sans aucune écriture.
+  /// Un ancien export non signé reste lisible mais est signalé à l'interface :
+  /// celle-ci doit demander une confirmation explicite avant import.
+  static Future<SettingsImportPlan> parseImport(String raw) async {
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) {
+      return SettingsImportPlan.invalid(
+        'Format invalide : la racine du fichier doit être un objet JSON.',
+      );
+    }
+    final map = decoded.map(
+      (k, v) => MapEntry<String, dynamic>(k.toString(), v),
+    );
+
+    final isSignedEnvelope = map['algorithm'] == signatureAlgorithm &&
+        map.containsKey('signature') &&
+        map.containsKey('payload');
+    if (!isSignedEnvelope) {
+      return _parsePayload(map, unsigned: true);
+    }
+
+    final signature = map['signature'];
+    final payload = map['payload'];
+    if (signature is! String || signature.isEmpty || payload is! Map) {
+      return SettingsImportPlan.invalid(
+        'Enveloppe signée invalide : données de signature manquantes. '
+        'Aucun réglage n’a été modifié.',
+      );
+    }
+    final inner = payload.map(
+      (k, v) => MapEntry<String, dynamic>(k.toString(), v),
+    );
     try {
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map) {
+      final key = await _signingKey();
+      final expected = _sign(key, jsonEncode(inner));
+      if (!_sameSignature(signature, expected)) {
         return SettingsImportPlan.invalid(
-          'Format invalide : la racine du fichier doit être un objet JSON.',
+          'Signature HMAC-SHA256 invalide : fichier modifié ou signé par une '
+          'autre installation. Aucun réglage n’a été modifié.',
         );
       }
-      final map = decoded.map(
-        (k, v) => MapEntry<String, dynamic>(k.toString(), v),
+    } catch (e) {
+      return SettingsImportPlan.invalid(
+        'Vérification de signature impossible : $e. Aucun réglage n’a été modifié.',
       );
+    }
+    return _parsePayload(inner, unsigned: false);
+  }
+
+  /// Validation synchrone utilisée par la synchronisation LAN interne : cette
+  /// source ne produit pas d'ancien export de fichier, donc aucun avertissement.
+  static SettingsImportPlan parseSettingsJson(String raw) {
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) {
+      return SettingsImportPlan.invalid(
+        'Format invalide : la racine du fichier doit être un objet JSON.',
+      );
+    }
+    return _parsePayload(
+      decoded.map((k, v) => MapEntry<String, dynamic>(k.toString(), v)),
+      unsigned: false,
+    );
+  }
+
+  /// Validation stricte, sans écriture. Les valeurs inconnues sont ignorées
+  /// (et donc pas écrasées), les valeurs connues doivent avoir le bon type.
+  static SettingsImportPlan _parsePayload(
+    Map<String, dynamic> map, {
+    required bool unsigned,
+  }) {
+    try {
       final toApply = <String, Object>{};
       final ignored = <String>[];
       final invalid = <String>[];
@@ -667,9 +982,10 @@ class SettingsService {
         message: '${toApply.length} réglage(s) prêt(s) à être restauré(s).',
         toApply: Map<String, Object>.unmodifiable(toApply),
         ignored: List<String>.unmodifiable(ignored),
+        unsignedWarning: unsigned,
       );
     } catch (e) {
-      debugPrint('parseSettingsJson: $e');
+      debugPrint('_parsePayload: $e');
       return SettingsImportPlan.invalid('Fichier JSON illisible : $e');
     }
   }

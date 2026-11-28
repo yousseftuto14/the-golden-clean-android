@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import 'benchmark.dart';
+import 'hibernation.dart';
 import 'lan_sync.dart';
 import 'models.dart';
 import 'services.dart';
@@ -28,6 +32,17 @@ class _ToolsScreenState extends State<ToolsScreen> {
   _FileFilters _filters = const _FileFilters();
   bool _busy = false;
   String _message = '';
+  String _progressText = '';
+  StreamSubscription<ToolProgress>? _progressSubscription;
+  bool _hasStorageAccess = true;
+
+  // Benchmark local : aucune valeur n'est affichée avant une mesure réelle.
+  int _benchmarkSizeMb = BenchmarkService.sizeOptions.first;
+  bool _benchmarkRunning = false;
+  bool _benchmarkCancel = false;
+  String _benchmarkStage = '';
+  int _benchmarkDone = 0;
+  String _benchmarkResult = '';
 
   // Synchronisation locale LAN : données limitées aux réglages, profils et
   // historique. Le jeton reste sur l'appareil et n'est jamais exporté.
@@ -42,12 +57,21 @@ class _ToolsScreenState extends State<ToolsScreen> {
   @override
   void initState() {
     super.initState();
+    _progressSubscription = StatsService.toolProgress.listen((event) {
+      if (!mounted) return;
+      setState(() {
+        final phase = event.phase.isEmpty ? 'analyse' : event.phase;
+        _progressText = '$phase : ${event.done} fichier(s) examiné(s)';
+      });
+    });
+    _checkStorageAccess();
     _loadLists();
     _initLan();
   }
 
   @override
   void dispose() {
+    _progressSubscription?.cancel();
     _whitelistController.dispose();
     _includeController.dispose();
     _excludeController.dispose();
@@ -222,16 +246,27 @@ class _ToolsScreenState extends State<ToolsScreen> {
         : 'Envoi impossible : pair injoignable, jeton incorrect ou 2 Mo dépassés.');
   }
 
-  Future<void> _loadLists() async {
-    final results = await Future.wait([
-      StatsService.getWhitelist(),
-      StatsService.getQuarantine(),
-    ]);
+  Future<void> _checkStorageAccess() async {
+    final granted = await StatsService.hasStorageAccess();
     if (!mounted) return;
-    setState(() {
-      _whitelist = List<String>.from(results[0]);
-      _quarantine = List<String>.from(results[1]);
-    });
+    setState(() => _hasStorageAccess = granted);
+  }
+
+  Future<void> _loadLists() async {
+    try {
+      final results = await Future.wait([
+        StatsService.getWhitelist(),
+        StatsService.getQuarantine(),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _whitelist = List<String>.from(results[0]);
+        _quarantine = List<String>.from(results[1]);
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _message = 'Lecture des listes impossible : $e');
+    }
   }
 
   List<Map<String, dynamic>> get _visibleDuplicates =>
@@ -287,69 +322,176 @@ class _ToolsScreenState extends State<ToolsScreen> {
   Future<void> _scanDuplicates() async {
     setState(() {
       _busy = true;
-      _message = 'Analyse des doublons en cours…';
+      _progressText = 'Analyse des doublons en cours…';
+      _message = '';
     });
-    final list = await StatsService.scanDuplicates();
+    final result = await StatsService.scanDuplicates();
     if (!mounted) return;
     setState(() {
-      _duplicates = list;
+      _duplicates = result.items;
       _busy = false;
+      _hasStorageAccess = result.hasAccess;
       _pruneSelection();
-      _message = list.isEmpty
-          ? 'Aucun doublon trouvé.'
-          : '${list.length} groupe(s) de doublons trouvé(s).';
+      _progressText = '';
+      if (!result.ok) {
+        _message = result.error!;
+      } else if (result.items.isEmpty) {
+        _message = result.hasAccess
+            ? 'Aucun doublon trouvé parmi ${result.scanned} fichier(s) examiné(s).'
+            : 'Aucun dossier public lisible.';
+      } else {
+        _message = '${result.items.length} groupe(s) de doublons trouvé(s) '
+            'sur ${result.scanned} fichier(s) examiné(s).';
+      }
+      if (result.skipped > 0) {
+        _message += ' ${result.skipped} fichier(s) illisible(s) ignoré(s).';
+      }
+      if (result.truncated) {
+        _message += ' Analyse limitée à la limite de fichiers définie.';
+      }
     });
   }
 
   Future<void> _scanLargeFiles() async {
     setState(() {
       _busy = true;
-      _message = 'Analyse des gros fichiers en cours…';
+      _progressText = 'Analyse des gros fichiers en cours…';
+      _message = '';
     });
-    final list = await StatsService.scanLargeFiles();
+    final result = await StatsService.scanLargeFiles();
     if (!mounted) return;
     setState(() {
-      _largeFiles = list;
+      _largeFiles = result.items;
       _busy = false;
+      _hasStorageAccess = result.hasAccess;
       _pruneSelection();
-      _message = list.isEmpty
-          ? 'Aucun gros fichier récent trouvé.'
-          : '${list.length} gros fichier(s) trouvé(s).';
+      _progressText = '';
+      if (!result.ok) {
+        _message = result.error!;
+      } else if (result.items.isEmpty) {
+        _message = 'Aucun gros fichier ancien trouvé '
+            'parmi ${result.scanned} fichier(s) examiné(s).';
+      } else {
+        _message = '${result.items.length} gros fichier(s) trouvé(s) '
+            'sur ${result.scanned} fichier(s) examiné(s).';
+      }
+      if (result.skipped > 0) {
+        _message += ' ${result.skipped} fichier(s) illisible(s) ignoré(s).';
+      }
+      if (result.truncated) {
+        _message += ' Analyse limitée à la limite de fichiers définie.';
+      }
     });
   }
 
+  /// Résumé exact, calculé sur la sélection réelle, avant toute suppression.
   Future<void> _deleteSelected() async {
     if (_selected.isEmpty) {
       setState(() => _message = 'Sélectionne au moins un fichier.');
       return;
     }
+    final paths = _selected.toList();
+    final bytes = paths.fold<int>(0, (sum, path) {
+      for (final map in _visibleDuplicates) {
+        final list = List<String>.from(map['paths'] as List? ?? []);
+        if (list.contains(path)) {
+          return sum + ((map['size'] as num?)?.toInt() ?? 0);
+        }
+      }
+      for (final map in _visibleLargeFiles) {
+        if (map['path'] == path) {
+          return sum + ((map['size'] as num?)?.toInt() ?? 0);
+        }
+      }
+      return sum;
+    });
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Confirmer la suppression'),
+        content: Text(
+          '${paths.length} fichier(s) vont être supprimés définitivement, '
+          'soit ${formatBytes(bytes)} affichés. '
+          'Cette action est irréversible. Aucun autre fichier ne sera touché.',
+          style: const TextStyle(fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('ANNULER'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('SUPPRIMER'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
     setState(() {
       _busy = true;
-      _message = 'Suppression de ${_selected.length} fichier(s)…';
+      _message = 'Suppression de ${paths.length} fichier(s)…';
     });
-    final result = await StatsService.deletePaths(_selected.toList());
+    final result = await StatsService.deletePaths(paths);
     if (!mounted) return;
     setState(() {
       _busy = false;
       _selected.clear();
-      _message = '${result['deletedFiles'] ?? 0} fichier(s) supprimé(s), '
-          '${formatBytes((result['freedBytes'] as num?)?.toInt() ?? 0)} libérés.';
+      _message = result.ok
+          ? '${result.count} fichier(s) supprimé(s), '
+              '${formatBytes(result.freedBytes)} libérés.'
+              '${result.skipped > 0 ? ' ${result.skipped} fichier(s) ignoré(s) (whitelist ou inaccessible).' : ''}'
+          : 'Suppression impossible : ${result.error}';
     });
+    await _rescanAfterAction();
+  }
+
+  /// Après une action, les listes sont relues : aucune donnée affichée n'est obsolète.
+  Future<void> _rescanAfterAction() async {
+    if (!mounted) return;
+    final duplicates = await StatsService.scanDuplicates();
+    final large = await StatsService.scanLargeFiles();
+    if (!mounted) return;
+    setState(() {
+      _duplicates = duplicates.items;
+      _largeFiles = large.items;
+      _pruneSelection();
+    });
+    await _loadLists();
   }
 
   Future<void> _addWhitelist() async {
     final path = _whitelistController.text.trim();
     if (path.isEmpty) return;
     final next = List<String>.from(_whitelist)..add(path);
-    await StatsService.setWhitelist(next);
-    _whitelistController.clear();
-    await _loadLists();
+    try {
+      final ok = await StatsService.setWhitelist(next);
+      if (!mounted) return;
+      _whitelistController.clear();
+      setState(() => _message = ok
+          ? 'Chemin ajouté à la whitelist : $path'
+          : 'Ajout à la whitelist refusé.');
+      await _loadLists();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _message = 'Ajout à la whitelist impossible : $e');
+    }
   }
 
   Future<void> _removeWhitelist(String path) async {
     final next = _whitelist.where((p) => p != path).toList();
-    await StatsService.setWhitelist(next);
-    await _loadLists();
+    try {
+      final ok = await StatsService.setWhitelist(next);
+      if (!mounted) return;
+      setState(() => _message = ok
+          ? 'Chemin retiré de la whitelist : $path'
+          : 'Retrait de la whitelist refusé.');
+      await _loadLists();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _message = 'Retrait de la whitelist impossible : $e');
+    }
   }
 
   Future<void> _quarantineSelected() async {
@@ -357,32 +499,103 @@ class _ToolsScreenState extends State<ToolsScreen> {
       setState(() => _message = 'Sélectionne au moins un fichier.');
       return;
     }
-    final count = _selected.length;
-    for (final path in _selected) {
-      await StatsService.quarantineFile(path);
+    final paths = _selected.toList();
+    setState(() {
+      _busy = true;
+      _message = 'Mise en quarantaine de ${paths.length} fichier(s)…';
+    });
+    var okCount = 0;
+    final failures = <String>[];
+    for (final path in paths) {
+      final result = await StatsService.quarantineFile(path);
+      if (result.ok) {
+        okCount++;
+      } else {
+        failures.add(result.error ?? 'raison inconnue');
+      }
     }
     if (!mounted) return;
     setState(() {
+      _busy = false;
       _selected.clear();
-      _message = '$count fichier(s) mis en quarantaine.';
+      _message = '$okCount fichier(s) mis en quarantaine.'
+          '${failures.isEmpty ? '' : ' Échecs : ${failures.join(' ; ')}'}';
+    });
+    await _rescanAfterAction();
+  }
+
+  Future<void> _restore(String name) async {
+    setState(() => _busy = true);
+    final result = await StatsService.restoreQuarantine(name);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _message = result.ok
+          ? 'Restauré : $name'
+          : 'Restauration impossible : ${result.error}';
     });
     await _loadLists();
   }
 
-  Future<void> _restore(String name) async {
-    await StatsService.restoreQuarantine(name);
-    await _loadLists();
-    if (!mounted) return;
-    setState(() => _message = 'Restauré : $name');
-  }
-
   Future<void> _export(String format) async {
     HapticSettings.tap();
-    final path = await StatsService.exportLogToFile(format);
-    if (!mounted) return;
-    setState(() => _message = path == null
-        ? 'Journal vide, rien à exporter.'
-        : 'Exporté : $path');
+    try {
+      final path = await StatsService.exportLogToFile(format);
+      if (!mounted) return;
+      setState(() => _message = path == null
+          ? 'Journal vide, rien à exporter.'
+          : 'Exporté : $path');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _message = 'Export impossible : $e');
+    }
+  }
+
+  Future<void> _runBenchmark() async {
+    if (_benchmarkRunning) return;
+    setState(() {
+      _benchmarkRunning = true;
+      _benchmarkCancel = false;
+      _benchmarkStage = '';
+      _benchmarkDone = 0;
+      _benchmarkResult = '';
+    });
+    try {
+      final result = await BenchmarkService.run(
+        sizeMb: _benchmarkSizeMb,
+        isCancelled: () => _benchmarkCancel,
+        onProgress: (stage, done) {
+          if (!mounted) return;
+          setState(() {
+            _benchmarkStage = switch (stage) {
+              BenchmarkStage.write => 'Écriture',
+              BenchmarkStage.read => 'Lecture',
+              BenchmarkStage.cpu => 'CPU',
+            };
+            _benchmarkDone = done;
+          });
+        },
+      );
+      if (!mounted) return;
+      setState(() => _benchmarkResult = result.summary);
+    } on BenchmarkCancelled catch (e) {
+      if (!mounted) return;
+      setState(() => _benchmarkResult = e.toString());
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _benchmarkResult = 'Benchmark impossible : $e');
+    } finally {
+      if (mounted) setState(() => _benchmarkRunning = false);
+    }
+  }
+
+  Future<void> _openHibernation() async {
+    HapticSettings.tap();
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => const HibernationScreen(),
+      ),
+    );
   }
 
   @override
@@ -395,6 +608,52 @@ class _ToolsScreenState extends State<ToolsScreen> {
             title: 'Statut',
             icon: Icons.info_outline,
             child: Text(_message, style: const TextStyle(fontSize: 13)),
+          ),
+        if (!_hasStorageAccess)
+          SectionCard(
+            title: 'Autorisation « Tous les fichiers » manquante',
+            icon: Icons.lock_outline,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Sans cette autorisation Android, les dossiers publics ne '
+                  'sont pas lisibles : les analyses ne renvoient aucun résultat. '
+                  'Aucune autorisation n’est demandée automatiquement.',
+                  style: TextStyle(fontSize: 12, color: AppColors.muted(context)),
+                ),
+                const SizedBox(height: 10),
+                AccessibleButton(
+                  label: 'OUVRIR LES RÉGLAGES ANDROID',
+                  icon: Icons.open_in_new,
+                  filled: false,
+                  tooltip: 'Ouvrir le réglage officiel « Tous les fichiers »',
+                  onPressed: () async {
+                    HapticSettings.tap();
+                    await StatsService.requestStorageAccess();
+                    await _checkStorageAccess();
+                  },
+                ),
+              ],
+            ),
+          ),
+        if (_busy)
+          SectionCard(
+            title: 'Analyse en cours…',
+            icon: Icons.hourglass_top,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const LinearProgressIndicator(minHeight: 4),
+                const SizedBox(height: 10),
+                Text(
+                  _progressText.isEmpty
+                      ? 'Lecture des dossiers publics autorisés…'
+                      : _progressText,
+                  style: TextStyle(fontSize: 12, color: AppColors.muted(context)),
+                ),
+              ],
+            ),
           ),
         SectionCard(
           title: 'Filtres des résultats',
@@ -817,6 +1076,106 @@ class _ToolsScreenState extends State<ToolsScreen> {
                     tooltip: 'Exporter en CSV',
                   ),
                 ],
+              ),
+            ],
+          ),
+        ),
+        SectionCard(
+          title: 'Benchmark local (annulable)',
+          icon: Icons.speed,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Écrit puis relit un fichier temporaire de 8 ou 32 Mo dans '
+                'Téléchargements/The Golden Clean/benchmark, puis exécute une '
+                'boucle CPU via compute(). Durées et débits réels uniquement, '
+                'aucun score comparatif. Le fichier est supprimé à la fin.',
+                style: TextStyle(fontSize: 12, color: AppColors.muted(context)),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final size in BenchmarkService.sizeOptions)
+                    AccessibleButton(
+                      label: '$size Mo',
+                      icon: Icons.storage,
+                      filled: _benchmarkSizeMb == size,
+                      tooltip: 'Taille du fichier de test : $size Mo',
+                      onPressed: _benchmarkRunning
+                          ? null
+                          : () => setState(() => _benchmarkSizeMb = size),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                children: [
+                  AccessibleButton(
+                    label: 'LANCER',
+                    icon: Icons.play_arrow,
+                    busy: _benchmarkRunning,
+                    onPressed: _runBenchmark,
+                    tooltip: 'Mesurer écriture, lecture et CPU sur cet appareil',
+                  ),
+                  AccessibleButton(
+                    label: 'ANNULER',
+                    icon: Icons.stop,
+                    filled: false,
+                    onPressed: _benchmarkRunning
+                        ? () => setState(() => _benchmarkCancel = true)
+                        : null,
+                    tooltip: 'Arrêter le benchmark et supprimer le fichier temporaire',
+                  ),
+                ],
+              ),
+              if (_benchmarkRunning) ...[
+                const SizedBox(height: 12),
+                LinearProgressIndicator(
+                  value: _benchmarkStage == 'CPU'
+                      ? (_benchmarkDone / 8).clamp(0.0, 1.0)
+                      : null,
+                  minHeight: 4,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '$_benchmarkStage · '
+                  '${_benchmarkStage == 'CPU' ? '$_benchmarkDone/8 blocs' : '$_benchmarkDone octets'}',
+                  style: TextStyle(fontSize: 11, color: AppColors.muted(context)),
+                ),
+              ],
+              if (_benchmarkResult.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text(
+                  _benchmarkResult,
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ],
+            ],
+          ),
+        ),
+        SectionCard(
+          title: 'Hibernation des applications',
+          icon: Icons.apps,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Liste réelle des processus en arrière-plan et, si tu actives '
+                'l’accès aux usages, des applications récemment actives. '
+                'Sans root, l’arrêt est best-effort : Android peut refuser. '
+                'Aucun processus système ni application de sécurité n’est touché.',
+                style: TextStyle(fontSize: 12, color: AppColors.muted(context)),
+              ),
+              const SizedBox(height: 12),
+              AccessibleButton(
+                label: 'OUVRIR L’HIBERNATION',
+                icon: Icons.open_in_new,
+                filled: false,
+                tooltip: 'Ouvrir l’écran de suivi en temps réel',
+                onPressed: _openHibernation,
               ),
             ],
           ),

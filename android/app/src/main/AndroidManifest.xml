@@ -9,6 +9,21 @@
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="29" />
+    <!-- Hibernation : permission normale, accordée à l'installation. -->
+    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
+    <!-- UsageStats : jamais demandée automatiquement, l'utilisateur l'active
+         manuellement dans les réglages système via le bouton dédié. -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="PermissionImpossibleToGrant" />
+    <!-- Overlay discret demandé explicitement, uniquement pendant l'opération. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Visibilité des applications pour l'analyse locale (liste limitée à 200 entrées). -->
+    <uses-permission
+        android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
+    <!-- Signature-only : l'option d'extinction est masquée si Android ne l'accorde pas. -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
 
     <application
         android:label="The Golden Clean"
@@ -50,6 +65,31 @@
             </intent-filter>
         </receiver>
 
+        <!-- Service d'accessibilité : activé manuellement par l'utilisateur. -->
+        <service
+            android:name=".GoldenCleanAccessibilityService"
+            android:exported="true"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+
+        <!-- Widget d'hibernation, sans réseau et sans données collectées. -->
+        <receiver
+            android:name=".HibernationWidgetProvider"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/hibernation_widget_info" />
+        </receiver>
+
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
@@ -59,6 +99,11 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT" />
             <data android:mimeType="text/plain" />
+        </intent>
+        <!-- Nécessaire pour résoudre les libellés des applications visibles. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
         </intent>
     </queries>
 </manifest>

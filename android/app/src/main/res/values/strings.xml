@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_description">The Golden Clean peut ouvrir la fiche d\'une application et confirmer « Forcer l\'arrêt » uniquement lorsque tu lances l\'hibernation. Aucune donnée n\'est collectée.</string>
+    <string name="widget_description">Lancer l\'hibernation des applications sélectionnées.</string>
+</resources>

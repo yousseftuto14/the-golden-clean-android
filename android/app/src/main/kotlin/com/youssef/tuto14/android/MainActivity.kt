@@ -15,6 +15,10 @@ class MainActivity : FlutterActivity() {
         flutterEngine.plugins.add(SettingsPickerPlugin())
         // Synchronisation locale LAN, sur son propre canal dédié.
         flutterEngine.plugins.add(LanSyncPlugin())
+        // Lecture des autorisations et ouverture des réglages système.
+        flutterEngine.plugins.add(PermissionPlugin())
+        // Hibernation best-effort des applications en arrière-plan.
+        flutterEngine.plugins.add(HibernationPlugin())
         requestNotificationPermission()
     }
 

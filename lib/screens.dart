@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'clean_history.dart';
 import 'clean_profiles.dart';
 import 'config.dart';
+import 'html_report.dart';
 import 'models.dart';
+import 'permissions.dart';
 import 'services.dart';
 import 'state.dart';
 import 'theme.dart';
@@ -1129,11 +1131,16 @@ class _LogScreenState extends State<LogScreen> {
 
   Future<void> _export(String format) async {
     HapticSettings.tap();
-    final path = await StatsService.exportLogToFile(format);
-    if (!mounted) return;
-    setState(() => _message = path == null
-        ? 'Journal vide, rien à exporter.'
-        : 'Exporté : $path');
+    try {
+      final path = await StatsService.exportLogToFile(format);
+      if (!mounted) return;
+      setState(() => _message = path == null
+          ? 'Journal vide, rien à exporter.'
+          : 'Exporté : $path');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _message = 'Export impossible : $e');
+    }
   }
 
   @override
@@ -1384,6 +1391,24 @@ class AboutScreen extends StatefulWidget {
 
 class _AboutScreenState extends State<AboutScreen> {
   String _settingsMessage = '';
+  String _reportMessage = '';
+
+  Future<void> _exportReport() async {
+    HapticSettings.tap();
+    try {
+      final html = await HtmlReport.build();
+      final path = await ReportService.exportHtmlToFile(html);
+      if (!mounted) return;
+      setState(
+        () => _reportMessage = path == null
+            ? 'Écriture du rapport impossible.'
+            : 'Rapport exporté : $path',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _reportMessage = 'Rapport impossible : $e');
+    }
+  }
 
   Future<void> _exportSettings() async {
     HapticSettings.tap();
@@ -1413,11 +1438,49 @@ class _AboutScreenState extends State<AboutScreen> {
       return;
     }
 
-    final plan = SettingsService.parseSettingsJson(raw);
+    SettingsImportPlan plan;
+    try {
+      plan = await SettingsService.parseImport(raw);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _settingsMessage = 'Fichier JSON illisible : $e');
+      return;
+    }
     if (!plan.ok) {
       if (!mounted) return;
       setState(() => _settingsMessage = plan.message);
       return;
+    }
+
+    // Ancien export non signé : avertissement explicite et confirmation
+    // supplémentaire avant toute écriture.
+    if (plan.unsignedWarning) {
+      if (!mounted) return;
+      const warning = 'Ce fichier est un ancien export NON SIGNÉ. '
+          'Sa provenance et son intégrité ne peuvent pas être vérifiées. '
+          'Les réglages reconnus seront remplacés après une seconde confirmation.';
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Export non signé'),
+          content: const Text(warning, style: TextStyle(fontSize: 13)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('ANNULER'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('CONTINUER'),
+            ),
+          ],
+        ),
+      );
+      if (accepted != true) {
+        if (!mounted) return;
+        setState(() => _settingsMessage = 'Import annulé : aucun réglage modifié.');
+        return;
+      }
     }
 
     if (!mounted) return;
@@ -1663,7 +1726,12 @@ class _AboutScreenState extends State<AboutScreen> {
               Text(
                 'Exporte les préférences dans Téléchargements/The Golden Clean '
                 '(reglages_<horodatage>.json). Le journal, l’historique, les '
-                'caches et les secrets ne sont jamais exportés.',
+                'caches et les secrets ne sont jamais exportés. '
+                'Le fichier est signé en HMAC-SHA256 avec une clé générée '
+                'localement et conservée dans les préférences : ce n’est PAS '
+                'un keystore matériel et la clé n’est jamais affichée ni '
+                'exportée. Un ancien export non signé nécessite une '
+                'confirmation explicite.',
                 style: TextStyle(fontSize: 12, color: AppColors.muted(context)),
               ),
               const SizedBox(height: 12),
@@ -1700,6 +1768,41 @@ class _AboutScreenState extends State<AboutScreen> {
             ],
           ),
         ),
+        SectionCard(
+          title: 'Rapport HTML',
+          icon: Icons.description,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Génère un document HTML autonome avec le thème courant, '
+                'les statistiques de l’appareil, l’historique 30 jours, les '
+                'profils, les autorisations et les limites de sécurité. '
+                'Aucun réseau, aucune donnée inventée, aucun secret.',
+                style: TextStyle(fontSize: 12, color: AppColors.muted(context)),
+              ),
+              const SizedBox(height: 12),
+              AccessibleButton(
+                label: 'GÉNÉRER LE RAPPORT',
+                icon: Icons.file_upload,
+                filled: false,
+                tooltip: 'Écrire rapport_<horodatage>.html dans Téléchargements',
+                onPressed: _exportReport,
+              ),
+              if (_reportMessage.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _reportMessage,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.muted(context),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const PermissionsCard(),
         FutureBuilder<List<String>>(
           future: StatsService.getVersionHistory(),
           builder: (context, snapshot) {
