@@ -50,7 +50,9 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private val executor = Executors.newSingleThreadExecutor()
     private val scanExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val fuzzyCancel = AtomicBoolean(false)
+    private val scanCancel = AtomicBoolean(false)
+    private val scanBusy = AtomicBoolean(false)
+    private var lastProgressAt = 0L
     private var lastScan: MutableMap<String, List<File>> = mutableMapOf()
     private val logFile: File
         get() = File(context.filesDir, "clean_log.txt")
@@ -86,11 +88,17 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     /** Progression honnête : nombre réel de fichiers examinés, jamais un pourcentage inventé.
      *  Le sink EventChannel est toujours notifié sur le thread principal. */
-    private fun emitProgress(done: Int, phase: String) {
+    private fun emitProgress(done: Int, phase: String, force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        // Throttling réel : au plus une mise à jour toutes les 120 ms, sauf
+        // finale. Le nombre envoyé reste le nombre réel de fichiers lus.
+        if (!force && now - lastProgressAt < PROGRESS_THROTTLE_MS) return
+        lastProgressAt = now
         mainHandler.post {
             try {
                 progressSink?.success(mapOf("phase" to phase, "done" to done))
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                android.util.Log.d("DeviceStatsPlugin", "Progress non livré: ${e.message}")
             }
         }
     }
@@ -113,6 +121,48 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             )
         }
     }
+
+    /**
+     * Toute analyse est exécutée sur `scanExecutor`, jamais sur le thread UI.
+     * Le résultat est publié sur le thread principal et un verrou interdit deux
+     * analyses concurrentes du même périmètre.
+     */
+    private fun runScan(
+        method: String,
+        result: MethodChannel.Result,
+        block: () -> Map<String, Any?>,
+    ) {
+        if (!scanBusy.compareAndSet(false, true)) {
+            result.success(failureMap("Une analyse est déjà en cours. Attends la fin avant de recommencer."))
+            return
+        }
+        // Le drapeau d'annulation est réinitialisé quand l'analyse est acceptée,
+        // pas dans le thread de scan : une annulation immédiate reste honorée.
+        scanCancel.set(false)
+        scanExecutor.execute {
+            val outcome = try {
+                block()
+            } catch (e: SecurityException) {
+                failureMap(e.message ?: "Accès refusé par Android pendant $method.")
+            } catch (e: Exception) {
+                android.util.Log.e("DeviceStatsPlugin", "Échec de $method", e)
+                failureMap(e.message ?: "Échec de $method.")
+            } finally {
+                scanBusy.set(false)
+            }
+            mainHandler.post { result.success(outcome) }
+        }
+    }
+
+    private fun failureMap(message: String): Map<String, Any?> = mapOf(
+        "items" to emptyList<Any>(),
+        "scanned" to 0,
+        "skipped" to 0,
+        "truncated" to false,
+        "hasAccess" to false,
+        "cancelled" to false,
+        "error" to message,
+    )
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
@@ -152,27 +202,11 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             "getAppInfo" -> result.success(getAppInfo())
             "installApk" -> result.success(installApk(call.argument<String>("path")))
             "openUrl" -> result.success(openUrl(call.argument<String>("url")))
-            "scanDuplicates" -> safeCall(result, "scanDuplicates") { scanDuplicates() }
-            // Analyse floue sur un thread dédié : la progression est visible et
-            // l'annulation peut réellement être reçue pendant la lecture.
-            "scanFuzzyDuplicates" -> scanExecutor.execute {
-                val outcome = try {
-                    scanFuzzyDuplicates()
-                } catch (e: SecurityException) {
-                    mapOf<String, Any?>(
-                        "items" to emptyList<Any>(), "scanned" to 0, "skipped" to 0,
-                        "truncated" to false, "hasAccess" to false, "cancelled" to false,
-                        "error" to (e.message ?: "Accès refusé pendant l'analyse floue."),
-                    )
-                } catch (e: Exception) {
-                    mapOf<String, Any?>(
-                        "items" to emptyList<Any>(), "scanned" to 0, "skipped" to 0,
-                        "truncated" to false, "hasAccess" to false, "cancelled" to false,
-                        "error" to (e.message ?: "Analyse floue impossible."),
-                    )
-                }
-                mainHandler.post { result.success(outcome) }
-            }
+            // Toutes les analyses passent par le même exécuteur : le hachage
+            // SHA-256 ne bloque plus le thread UI (freeze puis ANR).
+            "scanDuplicates" -> runScan("scanDuplicates", result) { scanDuplicates() }
+            "scanFuzzyDuplicates" ->
+                runScan("scanFuzzyDuplicates", result) { scanFuzzyDuplicates() }
             "cancelFuzzyScan" -> result.success(cancelFuzzyScan())
             "showSessionNotification" -> result.success(
                 showSessionNotification(
@@ -186,7 +220,7 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     call.argument<String>("detail") ?: "",
                 )
             )
-            "scanLargeFiles" -> safeCall(result, "scanLargeFiles") { scanLargeFiles() }
+            "scanLargeFiles" -> runScan("scanLargeFiles", result) { scanLargeFiles() }
             "deletePaths" -> safeCall(result, "deletePaths") {
                 deletePaths(call.argument<List<String>>("paths") ?: emptyList())
             }
@@ -725,6 +759,7 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 "skipped" to 0,
                 "truncated" to false,
                 "hasAccess" to false,
+                "cancelled" to false,
                 "error" to storageAccessMessage,
             )
         }
@@ -732,8 +767,13 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         var scanned = 0
         var skipped = 0
         var truncated = false
+        var cancelled = false
         outer@ for (root in publicRoots()) {
             for (file in root.walkTopDown().maxDepth(4)) {
+                if (scanCancel.get()) {
+                    cancelled = true
+                    break@outer
+                }
                 if (!file.isFile) continue
                 if (scanned >= MAX_FILES_SCANNED) {
                     truncated = true
@@ -752,7 +792,7 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 if (scanned % 25 == 0) emitProgress(scanned, "doublons")
             }
         }
-        emitProgress(scanned, "doublons")
+        emitProgress(scanned, "doublons", force = true)
         val items = groups.entries
             .filter { it.value.size > 1 }
             .sortedByDescending { it.value.firstOrNull()?.length() ?: 0L }
@@ -772,6 +812,7 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             "skipped" to skipped,
             "truncated" to truncated,
             "hasAccess" to true,
+            "cancelled" to cancelled,
             "error" to null,
         )
     }
@@ -829,7 +870,7 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     }
 
     private fun cancelFuzzyScan(): Boolean {
-        fuzzyCancel.set(true)
+        scanCancel.set(true)
         return true
     }
 
@@ -845,7 +886,6 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 "error" to storageAccessMessage,
             )
         }
-        fuzzyCancel.set(false)
         val buckets = HashMap<String, MutableList<MutableList<FuzzyCandidate>>>()
         val groups = mutableListOf<MutableList<FuzzyCandidate>>()
         var scanned = 0
@@ -855,7 +895,7 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
         outer@ for (root in publicRoots()) {
             for (file in root.walkTopDown().maxDepth(4)) {
-                if (fuzzyCancel.get()) {
+                if (scanCancel.get()) {
                     cancelled = true
                     break@outer
                 }
@@ -901,7 +941,7 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 if (scanned % 25 == 0) emitProgress(scanned, "doublons flous")
             }
         }
-        emitProgress(scanned, "doublons flous")
+        emitProgress(scanned, "doublons flous", force = true)
         val items = groups
             .filter { it.size > 1 }
             .map { group ->
@@ -1021,7 +1061,7 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 if (scanned % 25 == 0) emitProgress(scanned, "gros fichiers")
             }
         }
-        emitProgress(scanned, "gros fichiers")
+        emitProgress(scanned, "gros fichiers", force = true)
         return mapOf(
             "items" to items.sortedByDescending { it["size"] as Long }.take(MAX_LARGE_FILES),
             "scanned" to scanned,
@@ -1296,6 +1336,7 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
         // Hachage par blocs de 8 Mo, jamais un fichier entier en mémoire.
         private const val HASH_CHUNK_BYTES = 8 * 1024 * 1024
+        private const val PROGRESS_THROTTLE_MS = 120L
 
         // Limites explicites : temps de réponse borné, pas de blocage du canal.
         private const val MIN_DUPLICATE_BYTES = 4096L

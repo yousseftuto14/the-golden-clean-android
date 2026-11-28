@@ -8,10 +8,12 @@ import 'accessibility_guide.dart';
 import 'config.dart';
 import 'dashboard_order.dart';
 import 'freed_chart.dart';
+import 'gpg_card.dart';
 import 'html_report.dart';
 import 'i18n.dart';
 import 'models.dart';
 import 'permissions.dart';
+import 'photo_background.dart';
 import 'services.dart';
 import 'session_timer.dart';
 import 'settings_history_screen.dart';
@@ -19,6 +21,7 @@ import 'state.dart';
 import 'theme.dart';
 import 'ui_kit.dart';
 import 'update_dialog.dart';
+import 'version_history.dart';
 import 'widgets.dart';
 
 class DashboardScreen extends StatefulWidget {
@@ -1543,6 +1546,8 @@ class AboutScreen extends StatefulWidget {
 class _AboutScreenState extends State<AboutScreen> {
   String _settingsMessage = '';
   String _reportMessage = '';
+  String _versionMessage = '';
+  bool _busyVersionHistory = false;
   List<String> _versionHistory = <String>[];
 
   @override
@@ -1554,6 +1559,47 @@ class _AboutScreenState extends State<AboutScreen> {
       if (!mounted) return;
       setState(() => _versionHistory = lines);
     });
+  }
+
+  Future<void> _pickPhoto() async {
+    final picked = await PermissionService.pickPhotoBackground();
+    if (picked == null) {
+      if (!mounted) return;
+      setState(() => _settingsMessage =
+          'Sélection annulée ou image indisponible : aucun fond modifié.');
+      return;
+    }
+    await PhotoBackgroundSettings.set(picked);
+  }
+
+  /// Les données sont lues AVANT la navigation : le nouvel écran affiche son
+  /// contenu dès le premier frame, sans décalage de mise en page.
+  Future<void> _openVersionHistory() async {
+    if (_busyVersionHistory || !mounted) return;
+    setState(() {
+      _busyVersionHistory = true;
+      _versionMessage = 'Lecture des versions présentes…';
+    });
+    try {
+      final entries = await VersionHistoryService.load();
+      if (!mounted) return;
+      setState(() {
+        _busyVersionHistory = false;
+        _versionMessage = '';
+      });
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => VersionHistoryScreen(initialEntries: entries),
+        ),
+      );
+    } catch (e) {
+      debugPrint('_openVersionHistory: $e');
+      if (!mounted) return;
+      setState(() {
+        _busyVersionHistory = false;
+        _versionMessage = 'Lecture impossible : $e';
+      });
+    }
   }
 
   Future<void> _exportReport() async {
@@ -1789,6 +1835,7 @@ class _AboutScreenState extends State<AboutScreen> {
               ? const _CustomThemeEditor()
               : const SizedBox.shrink(),
         ),
+        PhotoBackgroundCard(onPick: _pickPhoto),
         ValueListenableBuilder<double>(
           valueListenable: TextScaleSettings.scale,
           builder: (context, scale, _) => SectionCard(
@@ -2079,27 +2126,46 @@ class _AboutScreenState extends State<AboutScreen> {
         SectionCard(
           title: tr('Historique des versions'),
           icon: Icons.history,
-          child: _versionHistory.isEmpty
-              ? const Text(
-                  'Aucune version enregistrée pour le moment.',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Versions téléchargées réellement présentes dans '
+                'Téléchargements/The Golden Clean et versions signalées par '
+                'l’application. Aucune entrée n’est inventée.',
+                style: TextStyle(fontSize: 12),
+              ),
+              const SizedBox(height: 12),
+              AccessibleButton(
+                label: tr('OUVRIR L’HISTORIQUE DES VERSIONS'),
+                icon: Icons.folder_open,
+                filled: false,
+                tooltip: 'Lire le dossier des APK et les traces locales',
+                onPressed: _busyVersionHistory ? null : _openVersionHistory,
+              ),
+              if (_versionMessage.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(_versionMessage, style: const TextStyle(fontSize: 12)),
+              ],
+              const SizedBox(height: 10),
+              if (_versionHistory.isEmpty)
+                const Text(
+                  'Aucune version installée signalée pour le moment.',
                   style: TextStyle(fontSize: 13),
                 )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: _versionHistory.map((line) {
-                    final parts = line.split('|');
-                    final date = parts.first;
-                    final version = parts.length > 1 ? parts.last : '';
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: Text(
-                        '$date · v$version',
-                        style: const TextStyle(fontSize: 13),
-                      ),
-                    );
-                  }).toList(),
-                ),
+              else
+                for (final line in _versionHistory.take(10))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Text(
+                      line,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+            ],
+          ),
         ),
+        const GpgSignatureCard(),
         SectionCard(
           title: tr('Ce que fait cette version'),
           icon: Icons.verified_user,

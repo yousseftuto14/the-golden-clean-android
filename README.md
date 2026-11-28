@@ -1,4 +1,4 @@
-# The Golden Clean — Android natif (Flutter) v3.14.0
+# The Golden Clean — Android natif (Flutter) v3.15.0
 
 Application Android native Flutter, **The Golden Clean** — développée par Youssef.
 
@@ -43,12 +43,16 @@ confirmation explicite. Les fichiers SAF supprimés définitivement dépendent d
 fournisseur (Google Files, fabricant…) : l'application ne promet pas leur retour.
 
 ## Outils avancés
-- Doublons détectés par taille puis SHA-256.
+- Doublons détectés par taille puis SHA-256, calcul **hors thread UI** avec
+  progression réelle (nombre de fichiers examinés), annulation et verrou anti-doublon.
 - Gros fichiers anciens (> 25 Mo, < 180 jours).
 - Suppression définitive après résumé, ou mise en quarantaine réversible.
 - Whitelist persistante et restauration depuis la quarantaine.
 - Export du journal en TXT, JSON et CSV dans `Téléchargements/The Golden Clean`.
-- Historique des versions installées affiché dans À propos.
+- Historique des versions réellement présentes : APK lus dans
+  `Téléchargements/The Golden Clean`, traces locales SharedPreferences et version
+  signalée par le système. Écran dédié avec date, taille, SHA-256 mesuré, chemin,
+  état honnête, actions « ouvrir » (confirmation Android) et « voir la release ».
 - Arborescence SAF en navigation différée : tailles réelles à la demande,
   progression/annulation, whitelist, quarantaine par déplacement réversible —
   jamais de suppression directe depuis l'arborescence.
@@ -58,6 +62,24 @@ fournisseur (Google Files, fabricant…) : l'application ne promet pas leur reto
 - Historique des réglages horodaté (clé, ancienne valeur, nouvelle valeur, source),
   consultable et exportable en TXT/JSON/CSV dans `Téléchargements/The Golden Clean`.
 - Distribution horaire réelle des nettoyages (24 plages) dans l'onglet Nettoyage.
+
+## Signature GPG (information, pas de vérification automatique)
+- Empreinte publique : `DE5E0B8823480D26ED4573B877432C7527C78345` (ed25519,
+  `The Golden Clean Release <releases@users.noreply.github.com>`).
+- Clé publique : `https://github.com/yousseftuto14/the-golden-clean/releases/download/v5.6.0/TheGoldenClean-public-key.asc`.
+- Affichée dans À propos et dans l'historique des versions, avec copie de
+  l'empreinte et ouverture de la clé.
+- La vérification automatique reste **taille + SHA-256** ; une vérification
+  OpenPGP complète nécessite un outil externe (`gpg`). Aucune dépendance lourde
+  ni téléchargement de clé n'est ajouté.
+
+## Thème photo local
+- Réglage persistant `photo_background` : image choisie via SAF, copiée dans le
+  stockage interne de l'application, jamais envoyée en ligne.
+- Fond affiché avec `Image.file` dans un `Stack` + voile ; contraste du texte
+  calculé depuis la luminance moyenne d'une vignette 64×64 (helper Dart).
+- Les quatre thèmes, le contraste élevé, le RTL arabe et les cibles 48 dp sont
+  préservés ; hauteurs fixes, aucun décalage de cadrage.
 
 ## Mises à jour stables et sûres
 - Vérification de `https://api.github.com/repos/yousseftuto14/the-golden-clean-android/releases/latest` au lancement.

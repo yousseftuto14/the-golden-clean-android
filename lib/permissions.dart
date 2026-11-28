@@ -131,6 +131,17 @@ class PermissionService {
     }
   }
 
+  /// Sélecteur SAF d'une image : le plugin copie le fichier dans filesDir et
+  /// renvoie un chemin local. Annulation renvoie null sans modifier le réglage.
+  static Future<String?> pickPhotoBackground() async {
+    try {
+      return await _channel.invokeMethod<String>('pickPhotoBackground');
+    } catch (e) {
+      debugPrint('pickPhotoBackground: $e');
+      return null;
+    }
+  }
+
   /// Ouvre les réglages système (jamais une demande d'autorisation).
   static Future<bool> openPermissionSettings(PermissionKind kind) async {
     if (kind == PermissionKind.legacyStorage) return false;

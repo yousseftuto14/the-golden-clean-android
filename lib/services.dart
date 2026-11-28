@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'clean_profiles.dart';
 import 'config.dart';
+import 'download_records.dart';
 import 'i18n.dart';
 import 'models.dart';
 import 'settings_history.dart';
@@ -273,7 +274,7 @@ class StatsService {
         );
       });
 
-  static Map<String, dynamic> _stringMap(dynamic raw) => raw is Map
+  static Map<String, dynamic> stringMap(dynamic raw) => raw is Map
       ? raw.map((k, v) => MapEntry<String, dynamic>(k.toString(), v))
       : <String, dynamic>{};
 
@@ -282,27 +283,40 @@ class StatsService {
     return value.isEmpty ? null : value;
   }
 
-  static ToolScanResult _parseScan(Map<dynamic, dynamic>? raw) {
-    final map = _stringMap(raw);
-    final items = (map['items'] as List?)
-            ?.whereType<Map<dynamic, dynamic>>()
-            .map(_stringMap)
-            .toList() ??
-        <Map<String, dynamic>>[];
+  /// Analyze une réponse native sans jamais faire confiance à son type.
+  /// Une map absente, une liste d'objets inattendus ou un compteur invalide
+  /// produisent un résultat lisible : aucune exception ne remonte à l'UI.
+  static ToolScanResult parseScanResult(dynamic raw) {
+    if (raw is! Map) {
+      return ToolScanResult.failure('Réponse native invalide pendant l’analyse.');
+    }
+    final map = stringMap(raw);
+    final rawItems = map['items'];
+    final items = <Map<String, dynamic>>[];
+    if (rawItems is List) {
+      for (final entry in rawItems) {
+        final item = stringMap(entry);
+        if (item.isNotEmpty) items.add(item);
+      }
+    }
+    final error = _errorText(map['error']);
+    if (error != null) {
+      return ToolScanResult.failure(error);
+    }
     return ToolScanResult(
       items: items,
-      scanned: (map['scanned'] as num?)?.toInt() ?? 0,
-      skipped: (map['skipped'] as num?)?.toInt() ?? 0,
+      scanned: (map['scanned'] is num ? map['scanned'] as num : 0).toInt(),
+      skipped: (map['skipped'] is num ? map['skipped'] as num : 0).toInt(),
       truncated: map['truncated'] == true,
       hasAccess: map['hasAccess'] == true,
       cancelled: map['cancelled'] == true,
-      error: _errorText(map['error']),
+      error: null,
     );
   }
 
   static Future<ToolScanResult> scanDuplicates() async {
     try {
-      return _parseScan(
+      return parseScanResult(
         await _channel.invokeMapMethod<dynamic, dynamic>('scanDuplicates'),
       );
     } on PlatformException catch (e) {
@@ -319,7 +333,7 @@ class StatsService {
   /// reste disponible via scanDuplicates().
   static Future<ToolScanResult> scanFuzzyDuplicates() async {
     try {
-      return _parseScan(
+      return parseScanResult(
         await _channel.invokeMapMethod<dynamic, dynamic>('scanFuzzyDuplicates'),
       );
     } on PlatformException catch (e) {
@@ -371,7 +385,7 @@ class StatsService {
 
   static Future<ToolScanResult> scanLargeFiles() async {
     try {
-      return _parseScan(
+      return parseScanResult(
         await _channel.invokeMapMethod<dynamic, dynamic>('scanLargeFiles'),
       );
     } on PlatformException catch (e) {
@@ -386,7 +400,7 @@ class StatsService {
 
   static Future<ToolActionResult> deletePaths(List<String> paths) async {
     try {
-      final map = _stringMap(
+      final map = stringMap(
         await _channel.invokeMapMethod<dynamic, dynamic>(
           'deletePaths', {'paths': paths},
         ),
@@ -428,7 +442,7 @@ class StatsService {
 
   static Future<ToolActionResult> quarantineFile(String path) async {
     try {
-      final map = _stringMap(
+      final map = stringMap(
         await _channel.invokeMapMethod<dynamic, dynamic>(
           'quarantineFile', {'path': path},
         ),
@@ -448,7 +462,7 @@ class StatsService {
 
   static Future<ToolActionResult> restoreQuarantine(String name) async {
     try {
-      final map = _stringMap(
+      final map = stringMap(
         await _channel.invokeMapMethod<dynamic, dynamic>(
           'restoreQuarantine', {'name': name},
         ),
@@ -497,7 +511,7 @@ class StatsService {
   /// Vide UNIQUEMENT les fichiers de filesDir/quarantine, jamais un document SAF.
   static Future<TrashEmptyResult> emptyTrash() async {
     try {
-      final map = _stringMap(
+      final map = stringMap(
         await _channel
             .invokeMapMethod<dynamic, dynamic>('emptyTrash')
             .timeout(const Duration(seconds: 20)),
@@ -572,13 +586,19 @@ class StatsService {
 /// Vérification des releases GitHub. L'application reste locale : seul ce
 /// service contacte api.github.com, uniquement pour lire la dernière version.
 class UpdateService {
-  static Future<ReleaseInfo?> checkLatest({required bool android}) async {
+  /// [client] est optionnel : il permet de tester le flux sans réseau réel.
+  static Future<ReleaseInfo?> checkLatest({
+    required bool android,
+    http.Client? client,
+  }) async {
     if (AppConfig.githubRepo.startsWith('TON_PSEUDO')) return null;
     final uri = Uri.parse(
       'https://api.github.com/repos/${AppConfig.githubRepo}/releases/latest',
     );
+    final ownedClient = client == null;
+    final httpClient = client ?? http.Client();
     try {
-      final response = await http.get(
+      final response = await httpClient.get(
         uri,
         headers: const {
           'Accept': 'application/vnd.github+json',
@@ -629,7 +649,15 @@ class UpdateService {
     } catch (e) {
       debugPrint('checkLatest: $e');
       return null;
+    } finally {
+      if (ownedClient) httpClient.close();
     }
+  }
+
+  /// Hachage en flux : un APK volumineux n'est jamais chargé en mémoire.
+  static Future<String> sha256OfFile(File file) async {
+    final digest = await sha256.bind(file.openRead()).first;
+    return digest.toString();
   }
 
   static Future<bool> _isValid(File file, ReleaseInfo release) async {
@@ -638,7 +666,7 @@ class UpdateService {
     if (length == 0) return false;
     if (release.size > 0 && length != release.size) return false;
     if (release.sha256.isNotEmpty) {
-      final actual = sha256.convert(await file.readAsBytes()).toString();
+      final actual = await sha256OfFile(file);
       if (actual.toLowerCase() != release.sha256.toLowerCase()) return false;
     }
     return true;
@@ -647,6 +675,7 @@ class UpdateService {
   static Future<String> download(
     ReleaseInfo release, {
     void Function(double progress)? onProgress,
+    http.Client? client,
   }) async {
     // On écrit dans le dossier Téléchargements public pour que le fichier
     // apparaisse directement dans le gestionnaire de fichiers Android.
@@ -659,6 +688,15 @@ class UpdateService {
     // erreur d'installation ou un redémarrage).
     if (await _isValid(file, release)) {
       onProgress?.call(1.0);
+      await DownloadRecordStore.record(
+        DownloadRecord(
+          path: file.path,
+          version: release.version,
+          bytes: await file.length(),
+          sha256: await sha256OfFile(file),
+          downloadedAt: DateTime.now(),
+        ),
+      );
       return file.path;
     }
 
@@ -668,9 +706,18 @@ class UpdateService {
     final part = File('${file.path}.part');
     if (await part.exists()) await part.delete();
 
+    final ownedClient = client == null;
+    final httpClient = client ?? http.Client();
     final request = http.Request('GET', Uri.parse(release.downloadUrl));
-    final response = await http.Client().send(request).timeout(const Duration(minutes: 5));
+    late final http.StreamedResponse response;
+    try {
+      response = await httpClient.send(request).timeout(const Duration(minutes: 5));
+    } catch (e) {
+      if (ownedClient) httpClient.close();
+      rethrow;
+    }
     if (response.statusCode != 200) {
+      if (ownedClient) httpClient.close();
       throw HttpException('Téléchargement impossible (${response.statusCode})');
     }
     final total = response.contentLength ?? release.size;
@@ -684,6 +731,8 @@ class UpdateService {
       }
     } finally {
       await sink.close();
+      // Le client n'est fermé qu'après consommation complète du flux.
+      if (ownedClient) httpClient.close();
     }
     onProgress?.call(1.0);
 
@@ -691,15 +740,26 @@ class UpdateService {
       await part.delete();
       throw const FormatException('Taille de téléchargement incorrecte : mise à jour refusée.');
     }
-    if (release.sha256.isNotEmpty) {
-      final actual = sha256.convert(await part.readAsBytes()).toString();
-      if (actual.toLowerCase() != release.sha256.toLowerCase()) {
-        await part.delete();
-        throw const FormatException('Signature SHA-256 invalide : mise à jour refusée.');
-      }
+    // SHA-256 toujours calculé en flux, même si la release ne publie pas
+    // de digest : l'historique local n'affiche qu'une valeur réellement mesurée.
+    final actual = await sha256OfFile(part);
+    if (release.sha256.isNotEmpty &&
+        actual.toLowerCase() != release.sha256.toLowerCase()) {
+      await part.delete();
+      throw const FormatException('Signature SHA-256 invalide : mise à jour refusée.');
     }
+    final savedBytes = await part.length();
     if (await file.exists()) await file.delete();
     await part.rename(file.path);
+    await DownloadRecordStore.record(
+      DownloadRecord(
+        path: file.path,
+        version: release.version,
+        bytes: savedBytes,
+        sha256: actual,
+        downloadedAt: DateTime.now(),
+      ),
+    );
     return file.path;
   }
 }

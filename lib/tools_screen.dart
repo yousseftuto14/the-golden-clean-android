@@ -101,15 +101,21 @@ class _ToolsScreenState extends State<ToolsScreen> {
   }
 
   Future<void> _initLan() async {
-    final token = await LanSyncService.ensureToken();
-    final port = await LanSyncService.loadPort();
-    final ip = await LanSyncService.getLocalIp();
-    if (!mounted) return;
-    setState(() {
-      _lanToken = token;
-      _lanIp = ip;
-      _portController.text = '$port';
-    });
+    try {
+      final token = await LanSyncService.ensureToken();
+      final port = await LanSyncService.loadPort();
+      final ip = await LanSyncService.getLocalIp();
+      if (!mounted) return;
+      setState(() {
+        _lanToken = token;
+        _lanIp = ip;
+        _portController.text = '$port';
+      });
+    } catch (e, stack) {
+      // Un service LAN indisponible ne doit jamais empêcher l'onglet Outils
+      // de s'afficher ni bloquer l'analyse des doublons.
+      debugPrint('ToolsScreen._initLan: $e\n$stack');
+    }
   }
 
   int get _lanPort => int.tryParse(_portController.text.trim()) ?? kLanDefaultPort;
@@ -336,7 +342,17 @@ class _ToolsScreenState extends State<ToolsScreen> {
     });
   }
 
+  /// Lecture défensive : une valeur native inattendue ne doit jamais
+  /// provoquer un `cast` fatal pendant le build de l'onglet.
+  static int _asInt(dynamic value) => value is num ? value.toInt() : 0;
+
+  static List<String> _asStringList(dynamic value) => value is List
+      ? value.map((e) => e.toString()).toList(growable: false)
+      : const <String>[];
+
   Future<void> _scanDuplicates() async {
+    // Verrou UI + verrou natif : aucun double clic ne lance deux analyses.
+    if (_busy || !mounted) return;
     setState(() {
       _busy = true;
       _progressText = _fuzzyMode
@@ -344,98 +360,122 @@ class _ToolsScreenState extends State<ToolsScreen> {
           : 'Analyse des doublons (SHA-256) en cours…';
       _message = '';
     });
-    final result = _fuzzyMode
-        ? await StatsService.scanFuzzyDuplicates()
-        : await StatsService.scanDuplicates();
-    if (!mounted) return;
-    setState(() {
-      _duplicates = result.items;
-      _busy = false;
-      _hasStorageAccess = result.hasAccess;
-      _pruneSelection();
-      _progressText = '';
-      if (result.cancelled) {
-        _message = 'Analyse annulée : résultats partiels affichés, aucun '
-            'fichier modifié.';
-      } else if (!result.ok) {
-        _message = result.error!;
-      } else if (result.items.isEmpty) {
-        _message = result.hasAccess
-            ? 'Aucun groupe trouvé parmi ${result.scanned} fichier(s) examiné(s).'
-            : 'Aucun dossier public lisible.';
-      } else {
-        _message = '${result.items.length} groupe(s) trouvé(s) '
-            'sur ${result.scanned} fichier(s) examiné(s) '
-            '(${_fuzzyMode ? 'noms proches + tailles réelles' : 'SHA-256'}).';
-      }
-      if (result.skipped > 0) {
-        _message += ' ${result.skipped} fichier(s) illisible(s) ignoré(s).';
-      }
-      if (result.truncated) {
-        _message += ' Analyse limitée à la limite de fichiers définie.';
-      }
-    });
+    try {
+      final result = _fuzzyMode
+          ? await StatsService.scanFuzzyDuplicates()
+          : await StatsService.scanDuplicates();
+      if (!mounted) return;
+      setState(() {
+        _duplicates = result.items;
+        _busy = false;
+        _hasStorageAccess = result.hasAccess;
+        _pruneSelection();
+        _progressText = '';
+        if (result.cancelled) {
+          _message = 'Analyse annulée : résultats partiels affichés, aucun '
+              'fichier modifié.';
+        } else if (!result.ok) {
+          _message = result.error ?? 'Analyse impossible.';
+        } else if (result.items.isEmpty) {
+          _message = result.hasAccess
+              ? 'Aucun groupe trouvé parmi ${result.scanned} fichier(s) examiné(s).'
+              : 'Aucun dossier public lisible.';
+        } else {
+          _message = '${result.items.length} groupe(s) trouvé(s) '
+              'sur ${result.scanned} fichier(s) examiné(s) '
+              '(${_fuzzyMode ? 'noms proches + tailles réelles' : 'SHA-256'}).';
+        }
+        if (result.skipped > 0) {
+          _message += ' ${result.skipped} fichier(s) illisible(s) ignoré(s).';
+        }
+        if (result.truncated) {
+          _message += ' Analyse limitée à la limite de fichiers définie.';
+        }
+      });
+    } catch (e, stack) {
+      debugPrint('ToolsScreen._scanDuplicates: $e\n$stack');
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _progressText = '';
+        _message = 'Analyse impossible : ${_readableError(e)}. '
+            'Aucun fichier n’a été modifié.';
+      });
+    }
+  }
+
+  static String _readableError(Object error) {
+    final text = error.toString().trim();
+    return text.isEmpty ? 'erreur inconnue' : text;
   }
 
   Future<void> _cancelDuplicatesScan() async {
-    if (!_fuzzyMode) {
-      setState(() => _message =
-          'Annulation disponible uniquement pendant l’analyse des doublons flous.');
-      return;
-    }
+    if (!_busy || !mounted) return;
     await StatsService.cancelFuzzyScan();
     if (!mounted) return;
-    setState(() => _message = 'Demande d’annulation envoyée à l’analyse floue.');
+    setState(() => _message = 'Demande d’annulation envoyée : l’analyse '
+        's’arrêtera au prochain fichier examiné.');
   }
 
   Future<void> _scanLargeFiles() async {
+    if (_busy || !mounted) return;
     setState(() {
       _busy = true;
       _progressText = 'Analyse des gros fichiers en cours…';
       _message = '';
     });
-    final result = await StatsService.scanLargeFiles();
-    if (!mounted) return;
-    setState(() {
-      _largeFiles = result.items;
-      _busy = false;
-      _hasStorageAccess = result.hasAccess;
-      _pruneSelection();
-      _progressText = '';
-      if (!result.ok) {
-        _message = result.error!;
-      } else if (result.items.isEmpty) {
-        _message = 'Aucun gros fichier ancien trouvé '
-            'parmi ${result.scanned} fichier(s) examiné(s).';
-      } else {
-        _message = '${result.items.length} gros fichier(s) trouvé(s) '
-            'sur ${result.scanned} fichier(s) examiné(s).';
-      }
-      if (result.skipped > 0) {
-        _message += ' ${result.skipped} fichier(s) illisible(s) ignoré(s).';
-      }
-      if (result.truncated) {
-        _message += ' Analyse limitée à la limite de fichiers définie.';
-      }
-    });
+    try {
+      final result = await StatsService.scanLargeFiles();
+      if (!mounted) return;
+      setState(() {
+        _largeFiles = result.items;
+        _busy = false;
+        _hasStorageAccess = result.hasAccess;
+        _pruneSelection();
+        _progressText = '';
+        if (!result.ok) {
+          _message = result.error ?? 'Analyse impossible.';
+        } else if (result.items.isEmpty) {
+          _message = 'Aucun gros fichier ancien trouvé '
+              'parmi ${result.scanned} fichier(s) examiné(s).';
+        } else {
+          _message = '${result.items.length} gros fichier(s) trouvé(s) '
+              'sur ${result.scanned} fichier(s) examiné(s).';
+        }
+        if (result.skipped > 0) {
+          _message += ' ${result.skipped} fichier(s) illisible(s) ignoré(s).';
+        }
+        if (result.truncated) {
+          _message += ' Analyse limitée à la limite de fichiers définie.';
+        }
+      });
+    } catch (e, stack) {
+      debugPrint('ToolsScreen._scanLargeFiles: $e\n$stack');
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _progressText = '';
+        _message = 'Analyse impossible : ${_readableError(e)}.';
+      });
+    }
   }
 
   /// Taille réelle d'un chemin, y compris dans les groupes flous où chaque
   /// fichier a sa propre taille (et non une taille de groupe approximative).
   int _sizeForPath(String path, List<Map<String, dynamic>> duplicates) {
     for (final map in duplicates) {
-      final paths = List<String>.from(map['paths'] as List? ?? []);
+      final paths = _asStringList(map['paths']);
       final index = paths.indexOf(path);
       if (index < 0) continue;
       final sizes = map['sizes'];
       if (sizes is List && index < sizes.length) {
-        return (sizes[index] as num?)?.toInt() ??
-            ((map['size'] as num?)?.toInt() ?? 0);
+        final size = _asInt(sizes[index]);
+        return size > 0 ? size : _asInt(map['size']);
       }
-      return (map['size'] as num?)?.toInt() ?? 0;
+      return _asInt(map['size']);
     }
     for (final map in _visibleLargeFiles) {
-      if (map['path'] == path) return (map['size'] as num?)?.toInt() ?? 0;
+      if (map['path'] == path) return _asInt(map['size']);
     }
     return 0;
   }
@@ -497,17 +537,24 @@ class _ToolsScreenState extends State<ToolsScreen> {
   /// Après une action, les listes sont relues : aucune donnée affichée n'est obsolète.
   Future<void> _rescanAfterAction() async {
     if (!mounted) return;
-    final duplicates = _fuzzyMode
-        ? await StatsService.scanFuzzyDuplicates()
-        : await StatsService.scanDuplicates();
-    final large = await StatsService.scanLargeFiles();
-    if (!mounted) return;
-    setState(() {
-      _duplicates = duplicates.items;
-      _largeFiles = large.items;
-      _pruneSelection();
-    });
-    await _loadLists();
+    try {
+      final duplicates = _fuzzyMode
+          ? await StatsService.scanFuzzyDuplicates()
+          : await StatsService.scanDuplicates();
+      final large = await StatsService.scanLargeFiles();
+      if (!mounted) return;
+      setState(() {
+        _duplicates = duplicates.items;
+        _largeFiles = large.items;
+        _pruneSelection();
+      });
+      await _loadLists();
+    } catch (e, stack) {
+      debugPrint('ToolsScreen._rescanAfterAction: $e\n$stack');
+      if (!mounted) return;
+      setState(() => _message = 'Relecture après action impossible : '
+          '${_readableError(e)}. Aucune autre modification effectuée.');
+    }
   }
 
   Future<void> _addWhitelist() async {
@@ -929,7 +976,12 @@ class _ToolsScreenState extends State<ToolsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const LinearProgressIndicator(minHeight: 4),
+                Semantics(
+                  label: _progressText.isEmpty
+                      ? 'Analyse en cours, lecture des dossiers publics autorisés'
+                      : 'Progression réelle : $_progressText',
+                  child: const LinearProgressIndicator(minHeight: 4),
+                ),
                 const SizedBox(height: 10),
                 Text(
                   _progressText.isEmpty
@@ -1078,9 +1130,8 @@ class _ToolsScreenState extends State<ToolsScreen> {
                     label: tr('ANNULER L’ANALYSE'),
                     icon: Icons.stop_circle,
                     filled: false,
-                    tooltip: _fuzzyMode
-                        ? 'Arrêter l’analyse floue en cours'
-                        : 'Annulation non disponible pour le mode hash',
+                    tooltip: 'Demander l’arrêt de l’analyse en cours '
+                        '(hash ou noms proches)',
                     onPressed: _busy ? _cancelDuplicatesScan : null,
                   ),
                 ],
@@ -1106,16 +1157,15 @@ class _ToolsScreenState extends State<ToolsScreen> {
                 )
               else
                 ..._visibleDuplicates.map((map) {
-                  final paths = List<String>.from(map['paths'] as List? ?? []);
-                  final names = List<String>.from(map['names'] as List? ?? []);
+                  final paths = _asStringList(map['paths']);
+                  final names = _asStringList(map['names']);
                   final first = paths.isEmpty ? '' : paths.first;
-                  final score = _fuzzyMode
+                  final score = _fuzzyMode && names.length > 1
                       ? scoreLabel(groupSimilarity(names))
                       : null;
-                  final sizes = List<int>.from(
-                    (map['sizes'] as List?)?.map((v) => (v as num).toInt()) ??
-                        <int>[],
-                  );
+                  final sizes = map['sizes'] is List
+                      ? (map['sizes'] as List).map(_asInt).toList(growable: false)
+                      : <int>[];
                   return AccessibleCheckboxTile(
                     value: paths.any(_selected.contains),
                     onChanged: (checked) => setState(() {
@@ -1130,7 +1180,7 @@ class _ToolsScreenState extends State<ToolsScreen> {
                     title: '${map['count'] ?? paths.length} doublons'
                         '${score == null ? '' : ' · similarité $score'}',
                     subtitle: sizes.isEmpty
-                        ? '${formatBytes((map['size'] as num?)?.toInt() ?? 0)} · $first'
+                        ? '${formatBytes(_asInt(map['size']))} · $first'
                         : '${sizes.map(formatBytes).join(' · ')} · $first',
                     icon: Icons.copy_all,
                   );
@@ -1170,7 +1220,7 @@ class _ToolsScreenState extends State<ToolsScreen> {
                 )
               else
                 ..._visibleLargeFiles.map((map) {
-                  final path = (map['path'] as String?) ?? '';
+                  final path = map['path']?.toString() ?? '';
                   return AccessibleCheckboxTile(
                     value: _selected.contains(path),
                     onChanged: (checked) => setState(() {
@@ -1180,8 +1230,8 @@ class _ToolsScreenState extends State<ToolsScreen> {
                         _selected.remove(path);
                       }
                     }),
-                    title: (map['name'] as String?) ?? 'Fichier',
-                    subtitle: '${formatBytes((map['size'] as num?)?.toInt() ?? 0)} · $path',
+                    title: map['name']?.toString() ?? 'Fichier',
+                    subtitle: '${formatBytes(_asInt(map['size']))} · $path',
                     icon: Icons.insert_drive_file,
                     iconColor: AppColors.sky(context),
                   );

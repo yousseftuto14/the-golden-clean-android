@@ -5,9 +5,11 @@ import 'package:flutter/services.dart';
 import 'clean_history.dart';
 import 'config.dart';
 import 'dashboard_order.dart';
+import 'error_boundary.dart';
 import 'global_search.dart';
 import 'hibernation.dart';
 import 'i18n.dart';
+import 'photo_background.dart';
 import 'screens.dart';
 import 'services.dart';
 import 'session_timer.dart';
@@ -34,8 +36,16 @@ Future<void> main() async {
   // ni le minuteur ne peuvent provoquer un décalage après le démarrage.
   await DashboardOrderSettings.load();
   await SessionTimerService.load();
+  await PhotoBackgroundSettings.load();
   await cleanHistory.load();
   await settingsHistory.load();
+  // Aucune erreur de build ne doit laisser un écran blanc : la vue de secours
+  // affiche le détail lisible tandis que les logs conservent la stacktrace.
+  ErrorWidget.builder = (details) => ErrorFallbackView(
+        message: 'Une partie de l’interface a rencontré une erreur. '
+            'Aucune action n’a été effectuée automatiquement.',
+        detail: details.exceptionAsString(),
+      );
   runApp(const TheGoldenCleanApp());
 }
 
@@ -90,7 +100,9 @@ class TheGoldenCleanApp extends StatelessWidget {
                         data: MediaQuery.of(context).copyWith(
                           textScaler: TextScaler.linear(scale),
                         ),
-                        child: child ?? const SizedBox.shrink(),
+                        child: PhotoBackgroundLayer(
+                          child: child ?? const SizedBox.shrink(),
+                        ),
                       ),
                     ),
                     home: const GoldenSplashScreen(child: MainShell()),
@@ -121,7 +133,7 @@ class _MainShellState extends State<MainShell> {
     CleaningScreen(),
     StorageScreen(),
     LogScreen(),
-    ToolsScreen(),
+    AppErrorBoundary(label: 'Outils', child: ToolsScreen()),
     AboutScreen(),
   ];
 

@@ -85,7 +85,7 @@ Chaque élément livré doit être mesurable réellement et journalisé.
 - `releases/latest` pointe donc toujours sur la version stable courante.
 - Le comparateur de versions (`models.dart` et `updater.py`) reste compatible bêta pour
   l'historique, mais aucune nouvelle bêta ne sera publiée.
-- Version courante : **3.14.0 stable** (identité The Golden Clean, icône dorée, splash
+- Version courante : **3.15.0 stable** (identité The Golden Clean, icône dorée, splash
   screen natif Android + Flutter, thème or/clair premium **et thème sombre doré
   persisté**, notification à deux actions GitHub / Télécharger, APK enregistré dans
   `Téléchargements/The Golden Clean`, dialogue de mise à jour lisible, confirmation
@@ -107,6 +107,17 @@ Chaque élément livré doit être mesurable réellement et journalisé.
 - [x] Arborescence SAF lazy : navigation dossier par dossier, tailles à la demande,
       progression/annulation, whitelist, clavier/touches physiques et unique action
       sûre = mise en quarantaine par déplacement après confirmation.
+
+## Phase 10 — v3.15.0 (livrée, stable)
+- [x] Correction du freeze/crash de « Analyser les doublons » : hachage SHA-256
+      déporté sur `scanExecutor` Kotlin, progression throttlée, annulation
+      effective, verrou anti-scans concurrents, gardes `mounted` et error boundary.
+- [x] Signature GPG affichée (empreinte et URL de clé fournies) avec copie et
+      ouverture de la clé ; vérification automatique restée taille + SHA-256.
+- [x] Historique des versions réellement présentes (APK + traces locales +
+      version système), état vide explicite, actions honnêtes.
+- [x] Thème photo local persistant, fond `Image.file` en `Stack` avec voile et
+      contraste calculé, quatre thèmes/contraste élevé/RTL/cadrage préservés.
 
 ## Phase 8 — Finition v3.7.0 (livrée)
 - [x] Thème sombre doré sélectionnable dans À propos, persisté via `shared_preferences`

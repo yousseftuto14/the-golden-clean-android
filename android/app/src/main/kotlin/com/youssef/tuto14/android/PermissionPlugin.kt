@@ -8,6 +8,9 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.Executors
 import android.provider.DocumentsContract
 import android.provider.Settings
 import androidx.core.app.ActivityCompat
@@ -47,6 +50,7 @@ class PermissionPlugin :
         private const val DENIED = "denied"
         private const val NOT_APPLICABLE = "not_applicable"
         private const val REQUEST_PICK_REMOVABLE_TREE = 3201
+        private const val REQUEST_PICK_PHOTO = 3202
         private const val REQUEST_NOTIFICATIONS = 2001
 
         // Whitelist stricte : seuls ces résidus sont candidats, jamais les
@@ -63,7 +67,9 @@ class PermissionPlugin :
     private lateinit var context: Context
     private var activityBinding: ActivityPluginBinding? = null
     private var pendingTreeResult: MethodChannel.Result? = null
+    private var pendingPhotoResult: MethodChannel.Result? = null
     private var pendingNotificationResult: MethodChannel.Result? = null
+    private val photoExecutor = Executors.newSingleThreadExecutor()
 
     private data class PendingDoc(
         val id: String,
@@ -110,6 +116,8 @@ class PermissionPlugin :
         activityBinding = null
         pendingTreeResult?.error("CANCELLED", "Sélection interrompue.", null)
         pendingTreeResult = null
+        pendingPhotoResult?.error("CANCELLED", "Sélection de photo interrompue.", null)
+        pendingPhotoResult = null
         pendingNotificationResult?.success(false)
         pendingNotificationResult = null
         resetScan()
@@ -123,6 +131,7 @@ class PermissionPlugin :
                 openSettings(call.argument<String>("kind"))
             )
             "pickRemovableTree" -> pickRemovableTree(result)
+            "pickPhotoBackground" -> pickPhotoBackground(result)
             "scanRemovableTree" -> result.success(
                 scanRemovableChunk(
                     call.argument<String>("uri"),
@@ -290,8 +299,76 @@ class PermissionPlugin :
         }
     }
 
+    /** Fond photo : SAF en lecture seule, copie locale, aucun envoi réseau. */
+    private fun pickPhotoBackground(result: MethodChannel.Result) {
+        if (pendingPhotoResult != null) {
+            result.error("BUSY", "Une sélection de photo est déjà en cours.", null)
+            return
+        }
+        val activity = activityBinding?.activity
+        if (activity == null) {
+            result.error("NO_ACTIVITY", "Sélecteur impossible sans activité.", null)
+            return
+        }
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            type = "image/*"
+            addCategory(Intent.CATEGORY_OPENABLE)
+            flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+        }
+        pendingPhotoResult = result
+        try {
+            @Suppress("DEPRECATION")
+            activity.startActivityForResult(intent, REQUEST_PICK_PHOTO)
+        } catch (e: Exception) {
+            pendingPhotoResult = null
+            result.error("PICK_FAILED", e.message ?: "Sélecteur photo indisponible.", null)
+        }
+    }
+
+    /** Copie bornée dans filesDir : Image.file reçoit un vrai chemin local. */
+    private fun copyPhotoToInternal(uri: Uri): String? {
+        try {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            )
+        } catch (_: SecurityException) {
+            // Le droit persistant n'est pas accordé par tous les fournisseurs :
+            // la copie en cours reste possible et suffit pour l'affichage.
+        }
+        val destination = File(context.filesDir, "photo_background_${System.currentTimeMillis()}.img")
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            FileOutputStream(destination).use { output ->
+                input.copyTo(output, 64 * 1024)
+            }
+        } ?: return null
+        context.filesDir.listFiles { file ->
+            file.name.startsWith("photo_background_") && file.name != destination.name
+        }?.forEach { it.delete() }
+        return destination.absolutePath
+    }
+
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+        if (requestCode == REQUEST_PICK_PHOTO) {
+            val pending = pendingPhotoResult ?: return true
+            pendingPhotoResult = null
+            if (resultCode != Activity.RESULT_OK || data?.data == null) {
+                pending.success(null)
+                return true
+            }
+            val uri = data.data!!
+            photoExecutor.execute {
+                val path = try {
+                    copyPhotoToInternal(uri)
+                } catch (e: Exception) {
+                    null
+                }
+                pending.success(path)
+            }
+            return true
+        }
         if (requestCode != REQUEST_PICK_REMOVABLE_TREE) return false
         val pending = pendingTreeResult ?: return true
         pendingTreeResult = null
