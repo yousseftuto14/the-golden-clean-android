@@ -6,6 +6,7 @@ import 'clean_history.dart';
 import 'config.dart';
 import 'global_search.dart';
 import 'hibernation.dart';
+import 'i18n.dart';
 import 'screens.dart';
 import 'services.dart';
 import 'splash_screen.dart';
@@ -22,6 +23,8 @@ Future<void> main() async {
   await ThemeSettings.load();
   await CustomThemeSettings.load();
   await LowInkSettings.load();
+  await HighContrastSettings.load();
+  await LanguageSettings.load();
   await TextScaleSettings.load();
   await KioskSettings.load();
   await cleanHistory.load();
@@ -41,35 +44,52 @@ class TheGoldenCleanApp extends StatelessWidget {
         valueListenable: CustomThemeSettings.colors,
         builder: (context, customColors, _) => ValueListenableBuilder<bool>(
           valueListenable: LowInkSettings.enabled,
-          builder: (context, lowInk, _) => ValueListenableBuilder<double>(
-            valueListenable: TextScaleSettings.scale,
-            builder: (context, scale, _) {
-              // Le mode faible encre ne modifie que la couche visuelle : le
-              // nettoyage, la surveillance et le splash natif restent inchangés.
-              final baseDark = mode == ThemeSettings.modeCustom
-                  ? buildCustomTheme()
-                  : (mode == ThemeSettings.modeNightBlue
-                      ? buildNightTheme()
-                      : buildDarkTheme());
-              return MaterialApp(
-                debugShowCheckedModeBanner: false,
-                title: AppConfig.appName,
-                theme: applyLowInk(buildLightTheme(), lowInk),
-                darkTheme: applyLowInk(baseDark, lowInk),
-                themeMode: mode == ThemeSettings.modeLight
-                    ? ThemeMode.light
-                    : ThemeMode.dark,
-                // Le texte s'agrandit sans jamais réduire les cibles tactiles :
-                // les widgets à hauteur fixe (48 dp) restent inchangés.
-                builder: (context, child) => MediaQuery(
-                  data: MediaQuery.of(context).copyWith(
-                    textScaler: TextScaler.linear(scale),
-                  ),
-                  child: child ?? const SizedBox.shrink(),
-                ),
-                home: const GoldenSplashScreen(child: MainShell()),
-              );
-            },
+          builder: (context, lowInk, _) => ValueListenableBuilder<bool>(
+            valueListenable: HighContrastSettings.enabled,
+            builder: (context, highContrast, _) => ValueListenableBuilder<double>(
+              valueListenable: TextScaleSettings.scale,
+              builder: (context, scale, _) => ValueListenableBuilder<String>(
+                valueListenable: LanguageSettings.code,
+                builder: (context, language, _) {
+                  // Les quatre thèmes restent intacts ; le contraste élevé et
+                  // le mode faible encre ne surchargent que la couche visuelle.
+                  final baseDark = mode == ThemeSettings.modeCustom
+                      ? buildCustomTheme()
+                      : (mode == ThemeSettings.modeNightBlue
+                          ? buildNightTheme()
+                          : buildDarkTheme());
+                  return MaterialApp(
+                    debugShowCheckedModeBanner: false,
+                    title: AppConfig.appName,
+                    theme: applyHighContrast(
+                      applyLowInk(buildLightTheme(), lowInk),
+                      highContrast,
+                    ),
+                    darkTheme: applyHighContrast(
+                      applyLowInk(baseDark, lowInk),
+                      highContrast,
+                    ),
+                    themeMode: mode == ThemeSettings.modeLight
+                        ? ThemeMode.light
+                        : ThemeMode.dark,
+                    // RTL complet quand l'arabe est choisi. Aucun identifiant
+                    // technique ni canal n'est modifié par ce réglage.
+                    builder: (context, child) => Directionality(
+                      textDirection: language == LanguageSettings.arabic
+                          ? TextDirection.rtl
+                          : TextDirection.ltr,
+                      child: MediaQuery(
+                        data: MediaQuery.of(context).copyWith(
+                          textScaler: TextScaler.linear(scale),
+                        ),
+                        child: child ?? const SizedBox.shrink(),
+                      ),
+                    ),
+                    home: const GoldenSplashScreen(child: MainShell()),
+                  );
+                },
+              ),
+            ),
           ),
         ),
       ),
@@ -134,20 +154,20 @@ class _MainShellState extends State<MainShell> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Quitter le mode kiosque ?'),
-        content: const Text(
-          'Les barres Android et la navigation de l’application '
-          'réapparaîtront. Le nettoyage et la surveillance ne sont jamais '
-          'arrêtés.',
+        title: Text(tr('Quitter le mode kiosque ?')),
+        content: Text(
+          tr('Les barres Android et la navigation de l’application '
+             'réapparaîtront. Le nettoyage et la surveillance ne sont jamais '
+             'arrêtés.'),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('ANNULER'),
+            child: Text(tr('ANNULER')),
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('QUITTER'),
+            child: Text(tr('QUITTER')),
           ),
         ],
       ),
@@ -232,7 +252,7 @@ class _MainShellState extends State<MainShell> {
                 actions: [
                   AccessibleIconButton(
                     icon: Icons.info,
-                    label: 'À propos et mises à jour',
+                    label: tr('À propos et mises à jour'),
                     onPressed: () => setState(() => _index = 6),
                     color: const Color(0xFFFFF9E6),
                   ),
@@ -261,11 +281,11 @@ class _MainShellState extends State<MainShell> {
                       ),
                       const SizedBox(height: 8),
                       AccessibleButton(
-                        label: 'QUITTER LE MODE KIOSQUE',
+                        label: tr('QUITTER LE MODE KIOSQUE'),
                         icon: Icons.exit_to_app,
                         filled: false,
                         onPressed: _confirmExitKiosk,
-                        tooltip: 'Demander confirmation puis quitter le mode kiosque',
+                        tooltip: tr('Demander confirmation puis quitter le mode kiosque'),
                       ),
                     ],
                   ),
@@ -287,34 +307,34 @@ class _MainShellState extends State<MainShell> {
             : BottomNavigationBar(
                 currentIndex: _index,
                 onTap: (i) => setState(() => _index = i),
-                items: const [
+                items: [
                   BottomNavigationBarItem(
                     icon: Icon(Icons.dashboard),
-                    label: 'Accueil',
+                    label: tr('Accueil'),
                   ),
                   BottomNavigationBarItem(
                     icon: Icon(Icons.memory),
-                    label: 'Processus',
+                    label: tr('Processus'),
                   ),
                   BottomNavigationBarItem(
                     icon: Icon(Icons.cleaning_services),
-                    label: 'Nettoyage',
+                    label: tr('Nettoyage'),
                   ),
                   BottomNavigationBarItem(
                     icon: Icon(Icons.storage),
-                    label: 'Stockage',
+                    label: tr('Stockage'),
                   ),
                   BottomNavigationBarItem(
                     icon: Icon(Icons.article),
-                    label: 'Journal',
+                    label: tr('Journal'),
                   ),
                   BottomNavigationBarItem(
                     icon: Icon(Icons.build),
-                    label: 'Outils',
+                    label: tr('Outils'),
                   ),
                   BottomNavigationBarItem(
                     icon: Icon(Icons.info),
-                    label: 'À propos',
+                    label: tr('À propos'),
                   ),
                 ],
               ),

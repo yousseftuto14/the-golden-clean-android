@@ -276,6 +276,93 @@ class LowInkSettings {
   }
 }
 
+/// Contraste très élevé : palette indépendante, persistée localement. Les
+/// quatre modes de thème existants sont conservés : cette bascule ne fait que
+/// surcharger la palette (fonds noirs, texte blanc, bordures franches).
+class HighContrastSettings {
+  HighContrastSettings._();
+
+  static const String prefKey = 'high_contrast';
+
+  static final ValueNotifier<bool> enabled = ValueNotifier<bool>(false);
+
+  static Future<void> load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      enabled.value = prefs.getBool(prefKey) ?? false;
+    } catch (e) {
+      debugPrint('HighContrastSettings.load: $e');
+      enabled.value = false;
+    }
+  }
+
+  static Future<void> setEnabled(bool value) async {
+    enabled.value = value;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(prefKey, value);
+    } catch (e) {
+      debugPrint('HighContrastSettings.setEnabled: $e');
+    }
+  }
+}
+
+/// Applique la palette Very High Contrast à un ThemeData déjà construit.
+/// Bordures, fonds, texte, boutons et icônes suivent la palette sémantique.
+ThemeData applyHighContrast(ThemeData theme, bool enabled) {
+  if (!enabled) return theme;
+  final base = theme.copyWith(
+    extensions: const <ThemeExtension<AppPalette>>[highContrastPalette],
+    colorScheme: ColorScheme.fromSeed(
+      seedColor: highContrastPalette.primary,
+      brightness: Brightness.dark,
+      primary: highContrastPalette.primary,
+      onPrimary: highContrastPalette.onPrimary,
+      secondary: highContrastPalette.sky,
+      onSecondary: Colors.black,
+      tertiary: highContrastPalette.mint,
+      onTertiary: Colors.black,
+      surface: highContrastPalette.surface,
+      onSurface: highContrastPalette.ink,
+      outline: highContrastPalette.outline,
+      error: highContrastPalette.destructive,
+      onError: Colors.black,
+    ),
+    scaffoldBackgroundColor: highContrastPalette.background,
+    canvasColor: highContrastPalette.surface,
+    cardColor: highContrastPalette.surface,
+    dividerColor: highContrastPalette.outline,
+    hintColor: highContrastPalette.muted,
+    splashFactory: NoSplash.splashFactory,
+    textTheme: Typography.material2021().black.apply(
+          bodyColor: highContrastPalette.ink,
+          displayColor: highContrastPalette.ink,
+        ),
+    appBarTheme: const AppBarTheme(
+      backgroundColor: Colors.black,
+      foregroundColor: Colors.white,
+      elevation: 0,
+      centerTitle: true,
+    ),
+    bottomNavigationBarTheme: BottomNavigationBarThemeData(
+      selectedItemColor: highContrastPalette.primary,
+      unselectedItemColor: Colors.white,
+      backgroundColor: Colors.black,
+      type: BottomNavigationBarType.fixed,
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: Colors.black,
+      titleTextStyle: const TextStyle(
+        color: Colors.white,
+        fontSize: 18,
+        fontWeight: FontWeight.w800,
+      ),
+      contentTextStyle: const TextStyle(color: Colors.white, fontSize: 13),
+    ),
+  );
+  return applyLowInk(base, true);
+}
+
 /// Applique le mode faible encre à un ThemeData déjà construit. Les palettes
 /// sémantiques sont remplacées par une copie à `lowInk = true` : les widgets
 /// personnalisés lisent ce drapeau via `AppColors.lowInk(context)` et se

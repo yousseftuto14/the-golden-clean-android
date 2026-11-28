@@ -115,6 +115,7 @@ class AccessibleButton extends StatelessWidget {
         : AppColors.primary(context);
 
     final lowInk = AppColors.lowInk(context);
+    final highContrast = AppColors.highContrast(context);
     final radius = Radius.circular(AppColors.cornerRadius(context, 12));
     final style = filled || destructive
         ? ElevatedButton.styleFrom(
@@ -135,6 +136,7 @@ class AccessibleButton extends StatelessWidget {
               color: lowInk
                   ? AppColors.outline(context)
                   : AppColors.primary(context).withAlpha(90),
+              width: highContrast ? 2.5 : 1,
             ),
             minimumSize: const Size(72, kMinTouchTarget),
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -217,6 +219,10 @@ class AccessibleCheckboxTile extends StatelessWidget {
             onChanged?.call(v);
           },
           activeColor: AppColors.primary(context),
+          checkColor: AppColors.onPrimary(context),
+          side: AppColors.highContrast(context)
+              ? const BorderSide(color: Colors.white, width: 2.5)
+              : null,
           secondary: Icon(icon, color: iconTint, size: 24),
           title: Text(
             title,

@@ -17,17 +17,51 @@ class FreedCleanEntry {
   final int freedBytes;
   final int deletedFiles;
 
+  /// Octets réellement supprimés par catégorie, renvoyés par le plugin natif.
+  /// Une entrée ancienne peut ne pas en avoir : elle reste comptabilisée dans
+  /// « Autres », sans valeur inventée ni estimation.
+  final Map<String, int> categoryBytes;
+
+  /// Libellés réels des catégories au moment du nettoyage (issus du scan).
+  final Map<String, String> categoryTitles;
+
   const FreedCleanEntry({
     required this.at,
     required this.freedBytes,
     required this.deletedFiles,
+    this.categoryBytes = const <String, int>{},
+    this.categoryTitles = const <String, String>{},
   });
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'at': at.toIso8601String(),
         'freedBytes': freedBytes,
         'deletedFiles': deletedFiles,
+        'categoryBytes': categoryBytes,
+        'categoryTitles': categoryTitles,
       };
+
+  static Map<String, int> _parseBytes(dynamic raw) {
+    if (raw is! Map) return const <String, int>{};
+    final result = <String, int>{};
+    raw.forEach((key, value) {
+      if (key is String && value is num && value >= 0) {
+        result[key] = value.round();
+      }
+    });
+    return Map<String, int>.unmodifiable(result);
+  }
+
+  static Map<String, String> _parseTitles(dynamic raw) {
+    if (raw is! Map) return const <String, String>{};
+    final result = <String, String>{};
+    raw.forEach((key, value) {
+      if (key is String && value is String && value.isNotEmpty) {
+        result[key] = value;
+      }
+    });
+    return Map<String, String>.unmodifiable(result);
+  }
 
   static FreedCleanEntry? tryFromJson(dynamic raw) {
     if (raw is! Map) return null;
@@ -41,8 +75,24 @@ class FreedCleanEntry {
       at: at,
       freedBytes: bytes.round(),
       deletedFiles: files is num && files >= 0 ? files.round() : 0,
+      categoryBytes: _parseBytes(raw['categoryBytes']),
+      categoryTitles: _parseTitles(raw['categoryTitles']),
     );
   }
+}
+
+/// Part réelle d'une catégorie dans le camembert des octets libérés.
+@immutable
+class CategoryFreed {
+  const CategoryFreed({
+    required this.id,
+    required this.label,
+    required this.bytes,
+  });
+
+  final String id;
+  final String label;
+  final int bytes;
 }
 
 /// Une journée calendaire (heure locale) de l'historique réel.
@@ -78,6 +128,45 @@ class CleanHistory extends ChangeNotifier {
   List<double> get freedValues => _entries
       .map((entry) => entry.freedBytes.toDouble())
       .toList(growable: false);
+
+  /// Répartition réelle par catégorie, agrégée sur toutes les entrées.
+  /// Les entrées enregistrées avant l'ajout des catégories n'ont pas de
+  /// ventilation : elles sont regroupées dans « Autres », jamais réparties
+  /// arbitrairement entre les catégories connues.
+  List<CategoryFreed> byCategory() {
+    final bytes = <String, int>{};
+    final labels = <String, String>{};
+    var other = 0;
+    for (final entry in _entries) {
+      var attributed = 0;
+      entry.categoryBytes.forEach((id, value) {
+        attributed += value;
+        bytes[id] = (bytes[id] ?? 0) + value;
+        final title = entry.categoryTitles[id];
+        if (title != null && title.isNotEmpty) labels[id] = title;
+      });
+      if (entry.freedBytes > attributed) {
+        other += entry.freedBytes - attributed;
+      }
+    }
+    final result = bytes.entries
+        .map(
+          (e) => CategoryFreed(
+            id: e.key,
+            label: labels[e.key] ?? e.key,
+            bytes: e.value,
+          ),
+        )
+        .where((c) => c.bytes > 0)
+        .toList()
+      ..sort((a, b) => b.bytes.compareTo(a.bytes));
+    if (other > 0) {
+      result.add(
+        CategoryFreed(id: 'other', label: 'Autres', bytes: other),
+      );
+    }
+    return List<CategoryFreed>.unmodifiable(result);
+  }
 
   /// 30 journées calendaires, de la plus ancienne à aujourd'hui inclus.
   /// Chaque valeur provient uniquement des entrées réellement enregistrées.
@@ -152,13 +241,20 @@ class CleanHistory extends ChangeNotifier {
   }
 
   /// Enregistre uniquement un gain réellement mesuré (freedBytes > 0).
-  Future<void> record(CleanResult result) async {
+  /// [categoryTitles] associe les identifiants renvoyés par le nettoyage aux
+  /// libellés réels du scan : rien n'est inventé si un libellé manque.
+  Future<void> record(
+    CleanResult result, {
+    Map<String, String> categoryTitles = const <String, String>{},
+  }) async {
     if (result.freedBytes <= 0) return;
     _entries.add(
       FreedCleanEntry(
         at: DateTime.now(),
         freedBytes: result.freedBytes,
         deletedFiles: result.deletedFiles,
+        categoryBytes: result.categoryBytes,
+        categoryTitles: categoryTitles,
       ),
     );
     if (_entries.length > kCleanHistoryMaxEntries) {

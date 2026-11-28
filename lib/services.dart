@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'clean_profiles.dart';
 import 'config.dart';
+import 'i18n.dart';
 import 'models.dart';
 import 'theme.dart';
 import 'ui_kit.dart';
@@ -685,6 +686,8 @@ class SettingsService {
   static const String prefCustomText = CustomThemeSettings.prefText;
   static const String prefTextScale = TextScaleSettings.prefKey;
   static const String prefKiosk = KioskSettings.prefKey;
+  static const String prefHighContrast = HighContrastSettings.prefKey;
+  static const String prefLanguage = LanguageSettings.prefKey;
 
   /// Clé HMAC locale, générée une seule fois avec `Random.secure()`.
   /// Stockée dans les SharedPreferences de l'application : ce n'est PAS un
@@ -709,6 +712,8 @@ class SettingsService {
     prefCustomText,
     prefTextScale,
     prefKiosk,
+    prefHighContrast,
+    prefLanguage,
   ];
 
   static const Map<String, String> _labels = <String, String>{
@@ -722,6 +727,8 @@ class SettingsService {
     prefCustomText: 'Texte personnalisé',
     prefTextScale: 'Taille du texte',
     prefKiosk: 'Mode kiosque',
+    prefHighContrast: 'Contraste élevé',
+    prefLanguage: 'Langue',
   };
 
   static String labelFor(String key) => _labels[key] ?? key;
@@ -934,6 +941,7 @@ class SettingsService {
           case prefHaptic:
           case prefLowInk:
           case prefKiosk:
+          case prefHighContrast:
             if (value is bool) {
               toApply[key] = value;
             } else {
@@ -943,6 +951,14 @@ class SettingsService {
           case prefTextScale:
             if (value is num && TextScaleSettings.options.contains(value.toDouble())) {
               toApply[key] = value.toDouble();
+            } else {
+              invalid.add(key);
+            }
+            break;
+          case prefLanguage:
+            if (value == LanguageSettings.french ||
+                value == LanguageSettings.arabic) {
+              toApply[key] = value;
             } else {
               invalid.add(key);
             }
@@ -1018,6 +1034,10 @@ class SettingsService {
       if (lowInk is bool) LowInkSettings.enabled.value = lowInk;
       final kiosk = plan.toApply[prefKiosk];
       if (kiosk is bool) KioskSettings.enabled.value = kiosk;
+      final contrast = plan.toApply[prefHighContrast];
+      if (contrast is bool) HighContrastSettings.enabled.value = contrast;
+      final language = plan.toApply[prefLanguage];
+      if (language is String) LanguageSettings.code.value = language;
       final scale = plan.toApply[prefTextScale];
       if (scale is double) TextScaleSettings.scale.value = scale;
       if (plan.toApply.containsKey(prefCustomAccent) ||

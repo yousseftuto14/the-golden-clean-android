@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 
 import 'benchmark.dart';
 import 'hibernation.dart';
+import 'i18n.dart';
 import 'lan_sync.dart';
 import 'models.dart';
+import 'removable.dart';
 import 'services.dart';
 import 'ui_kit.dart';
 import 'widgets.dart';
@@ -50,6 +52,15 @@ class _ToolsScreenState extends State<ToolsScreen> {
   String _lanToken = '';
   bool _lanServerRunning = false;
   String _lanMessage = '';
+
+  // Analyse amovible (SAF) : aucun USB n'est énuméré silencieusement.
+  RemovablePick? _removablePick;
+  List<RemovableItem> _removableItems = <RemovableItem>[];
+  final Set<String> _removableSelected = <String>{};
+  bool _removableBusy = false;
+  bool _removableCancel = false;
+  String _removableProgress = '';
+  String _removableMessage = '';
   final TextEditingController _portController = TextEditingController();
   final TextEditingController _peerIpController = TextEditingController();
   final TextEditingController _peerTokenController = TextEditingController();
@@ -596,6 +607,166 @@ class _ToolsScreenState extends State<ToolsScreen> {
         builder: (_) => const HibernationScreen(),
       ),
     );
+  }
+
+  // ---------- Scan USB / amovible via SAF ----------
+
+  Future<void> _pickRemovable() async {
+    HapticSettings.tap();
+    if (_removableBusy) return;
+    try {
+      final picked = await RemovableService.pickTree();
+      if (!mounted) return;
+      setState(() {
+        _removablePick = picked;
+        _removableItems = <RemovableItem>[];
+        _removableSelected.clear();
+        _removableProgress = '';
+        _removableMessage = picked == null
+            ? 'Sélection annulée : aucun dossier modifié ni analysé.'
+            : 'Dossier choisi : ${picked.name}. '
+                '${picked.persisted ? 'Accès conservé par Android.' : 'Accès valable pour cette session uniquement.'}';
+      });
+    } on RemovableException catch (e) {
+      if (!mounted) return;
+      setState(() => _removableMessage = e.message);
+    }
+  }
+
+  Future<void> _scanRemovable() async {
+    final pick = _removablePick;
+    if (pick == null || _removableBusy) {
+      setState(() => _removableMessage = tr('Aucun dossier amovible choisi'));
+      return;
+    }
+    HapticSettings.tap();
+    setState(() {
+      _removableBusy = true;
+      _removableCancel = false;
+      _removableItems = <RemovableItem>[];
+      _removableSelected.clear();
+      _removableProgress = 'Analyse en lecture seule…';
+    });
+    try {
+      final result = await RemovableService.scan(
+        uri: pick.uri,
+        shouldCancel: () => _removableCancel,
+        onProgress: (scanned, found) {
+          if (!mounted) return;
+          setState(
+            () => _removableProgress =
+                '$scanned fichier(s) examiné(s) · $found candidat(s)',
+          );
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        _removableBusy = false;
+        _removableProgress = '';
+        _removableItems = result.items;
+        _removableSelected.clear();
+        if (result.error != null) {
+          _removableMessage = result.error!;
+        } else if (result.items.isEmpty) {
+          _removableMessage = 'Aucun résidu autorisé trouvé parmi '
+              '${result.scanned} fichier(s) examiné(s). '
+              'Aucun fichier n’a été modifié.';
+        } else {
+          _removableMessage = '${result.items.length} candidat(s) trouvé(s) '
+              'sur ${result.scanned} fichier(s) examiné(s). '
+              'Aucun fichier n’a été supprimé.';
+        }
+        if (result.skipped > 0) {
+          _removableMessage += ' ${result.skipped} élément(s) illisible(s) '
+              'ou hors limite ignoré(s).';
+        }
+        if (result.truncated) {
+          _removableMessage += ' Analyse arrêtée à la limite de 2000 fichiers.';
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _removableBusy = false;
+        _removableProgress = '';
+        _removableMessage = 'Analyse SAF impossible : $e';
+      });
+    }
+  }
+
+  void _cancelRemovable() {
+    HapticSettings.tap();
+    setState(() {
+      _removableCancel = true;
+      _removableProgress = 'Annulation en cours…';
+    });
+    RemovableService.cancel();
+  }
+
+  /// Résumé exact avant toute suppression. Les cases ne sont jamais cochées
+  /// automatiquement et la confirmation reste explicite.
+  Future<void> _deleteRemovableSelected() async {
+    if (_removableSelected.isEmpty) {
+      setState(() => _removableMessage = tr('Sélectionne au moins un fichier.'));
+      return;
+    }
+    final chosen = _removableItems
+        .where((item) => _removableSelected.contains(item.uri))
+        .toList();
+    final bytes = chosen.fold<int>(0, (sum, item) => sum + item.size);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(tr('Confirmer la suppression')),
+        content: Text(
+          '${chosen.length} fichier(s) du dossier amovible vont être '
+          'supprimés, soit ${formatBytes(bytes)} au total.\n\n'
+          '${chosen.take(8).map((e) => '• ${e.name}').join('\n')}'
+          '${chosen.length > 8 ? '\n… et ${chosen.length - 8} autre(s)' : ''}\n\n'
+          'La corbeille SAF sera utilisée si Android la propose ; sinon la '
+          'suppression sera définitive. Aucun autre fichier ne sera touché.',
+          style: const TextStyle(fontSize: 13),
+        ),
+        actions: [
+          AccessibleButton(
+            label: tr('ANNULER'),
+            icon: Icons.close,
+            filled: false,
+            onPressed: () => Navigator.pop(ctx, false),
+          ),
+          AccessibleButton(
+            label: tr('SUPPRIMER'),
+            icon: Icons.delete_forever,
+            destructive: true,
+            onPressed: () => Navigator.pop(ctx, true),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _removableBusy = true;
+      _removableMessage = 'Suppression SAF de ${chosen.length} fichier(s)…';
+    });
+    final result = await RemovableService.delete(
+      chosen.map((e) => e.uri).toList(),
+    );
+    if (!mounted) return;
+    setState(() {
+      _removableBusy = false;
+      _removableSelected.clear();
+      _removableItems.removeWhere(
+        (item) => chosen.any((c) => c.uri == item.uri),
+      );
+      if (!result.ok) {
+        _removableMessage = result.error!;
+      } else {
+        _removableMessage = '${result.count} fichier(s) traité(s) · '
+            '${formatBytes(result.freedBytes)} libérés '
+            '(${result.trashed} corbeille, ${result.deleted} suppression définitive).'
+            '${result.skipped > 0 ? ' ${result.skipped} échec(s) : aucun fichier supplémentaire supprimé.' : ''}';
+      }
+    });
   }
 
   @override
@@ -1157,7 +1328,113 @@ class _ToolsScreenState extends State<ToolsScreen> {
           ),
         ),
         SectionCard(
-          title: 'Hibernation des applications',
+          title: tr('Analyse USB / amovible (SAF)'),
+          icon: Icons.usb,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                tr('Android n’autorise pas l’énumération silencieuse des clés USB. '
+                    'Choisis toi-même un dossier amovible (SD, USB) via le '
+                    'sélecteur Android. Analyse en lecture seule, whitelist '
+                    'stricte des résidus, limite 2000 fichiers, annulation '
+                    'possible. Aucune suppression sans résumé exact et '
+                    'confirmation.'),
+                style: TextStyle(fontSize: 12, color: AppColors.muted(context)),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  AccessibleButton(
+                    label: tr('CHOISIR UN DOSSIER AMOVIBLE'),
+                    icon: Icons.folder_open,
+                    filled: false,
+                    tooltip: tr('Ouvrir le sélecteur Android SAF'),
+                    onPressed: _removableBusy ? null : _pickRemovable,
+                  ),
+                  AccessibleButton(
+                    label: tr('ANALYSER'),
+                    icon: Icons.search,
+                    filled: false,
+                    tooltip: tr('Analyser le dossier choisi en lecture seule'),
+                    onPressed: _removableBusy || _removablePick == null
+                        ? null
+                        : _scanRemovable,
+                  ),
+                  AccessibleButton(
+                    label: tr('ANNULER L’ANALYSE'),
+                    icon: Icons.cancel,
+                    filled: false,
+                    tooltip: tr('Arrêter l’analyse en cours'),
+                    onPressed: _removableBusy ? _cancelRemovable : null,
+                  ),
+                  AccessibleButton(
+                    label: tr('SUPPRIMER LA SÉLECTION'),
+                    icon: Icons.delete_forever,
+                    destructive: true,
+                    tooltip: tr('Supprimer après résumé exact et confirmation'),
+                    onPressed: _removableBusy || _removableSelected.isEmpty
+                        ? null
+                        : _deleteRemovableSelected,
+                  ),
+                ],
+              ),
+              if (_removablePick != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  'Dossier : ${_removablePick!.name}'
+                  '${_removablePick!.persisted ? '' : ' (accès session uniquement)'}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.ink(context),
+                  ),
+                ),
+              ],
+              if (_removableProgress.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _removableProgress,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.primary(context),
+                  ),
+                ),
+              ],
+              if (_removableItems.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                for (final item in _removableItems)
+                  AccessibleCheckboxTile(
+                    value: _removableSelected.contains(item.uri),
+                    onChanged: (checked) => setState(() {
+                      if (checked == true) {
+                        _removableSelected.add(item.uri);
+                      } else {
+                        _removableSelected.remove(item.uri);
+                      }
+                    }),
+                    title: item.name,
+                    subtitle: '${formatBytes(item.size)} · SAF',
+                    icon: Icons.insert_drive_file,
+                  ),
+              ],
+              if (_removableMessage.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _removableMessage,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.muted(context),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        SectionCard(
+          title: tr('Hibernation des applications'),
           icon: Icons.apps,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -32,6 +32,13 @@ import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
+/** Résultat réel d'un nettoyage : octets mesurés, fichiers, et détail par catégorie. */
+data class CleanOutcome(
+    val freed: Long,
+    val count: Int,
+    val categoryBytes: Map<String, Long>,
+)
+
 class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private lateinit var channel: MethodChannel
     private var progressChannel: EventChannel? = null
@@ -101,16 +108,18 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         when (call.method) {
             "getStats" -> result.success(getStats())
             "getProcesses" -> result.success(getProcesses())
-            "cleanCaches" -> result.success(cleanFiles(listOf("app_cache")).first)
+            "cleanCaches" -> result.success(cleanFiles(listOf("app_cache")).freed)
             "scanCleanables" -> result.success(scanCleanables())
             "cleanSelected" -> {
                 val ids = call.argument<List<String>>("ids") ?: emptyList()
-                val pair = cleanFiles(ids)
+                val outcome = cleanFiles(ids)
                 result.success(
                     mapOf(
-                        "freedBytes" to pair.first,
-                        "deletedFiles" to pair.second,
-                        "entries" to recentEntries(ids, pair.first, pair.second),
+                        "freedBytes" to outcome.freed,
+                        "deletedFiles" to outcome.count,
+                        "entries" to recentEntries(ids, outcome.freed, outcome.count),
+                        // Mesure réelle par catégorie, pour le camembert Dart.
+                        "categoryBytes" to outcome.categoryBytes,
                     )
                 )
             }
@@ -477,10 +486,11 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         )
     }
 
-    private fun cleanFiles(ids: List<String>): Pair<Long, Int> {
+    private fun cleanFiles(ids: List<String>): CleanOutcome {
         if (lastScan.isEmpty()) scanCleanables()
         var freed = 0L
         var count = 0
+        val perCategory = mutableMapOf<String, Long>()
         for (id in ids) {
             val files = lastScan[id] ?: continue
             var categoryFreed = 0L
@@ -499,10 +509,11 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 } catch (_: Exception) {
                 }
             }
+            if (categoryFreed > 0L) perCategory[id] = categoryFreed
             appendLog(id, "$categoryCount fichiers, ${categoryFreed / 1024} Ko libérés")
         }
         appendLog("NETTOYAGE", "Terminé : $count fichiers, ${freed / 1024} Ko libérés")
-        return Pair(freed, count)
+        return CleanOutcome(freed, count, perCategory)
     }
 
     private fun getDownloadsDirectory(): String {

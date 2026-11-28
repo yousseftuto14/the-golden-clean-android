@@ -209,21 +209,38 @@ class CleanResult {
   final int deletedFiles;
   final List<CleanLogEntry> entries;
 
+  /// Octets réellement supprimés par catégorie, mesurés côté natif pendant
+  /// `cleanSelected`. Map vide sur un ancien plugin : aucune estimation.
+  final Map<String, int> categoryBytes;
+
   const CleanResult({
     required this.freedBytes,
     required this.deletedFiles,
     required this.entries,
+    this.categoryBytes = const <String, int>{},
   });
 
-  factory CleanResult.fromMap(Map<dynamic, dynamic> m) => CleanResult(
-        freedBytes: (m['freedBytes'] as num?)?.toInt() ?? 0,
-        deletedFiles: (m['deletedFiles'] as num?)?.toInt() ?? 0,
-        entries: (m['entries'] as List?)
-                ?.whereType<Map<dynamic, dynamic>>()
-                .map(CleanLogEntry.fromMap)
-                .toList() ??
-            [],
-      );
+  factory CleanResult.fromMap(Map<dynamic, dynamic> m) {
+    final raw = m['categoryBytes'];
+    final parsed = <String, int>{};
+    if (raw is Map) {
+      raw.forEach((key, value) {
+        if (key is String && value is num && value >= 0) {
+          parsed[key] = value.toInt();
+        }
+      });
+    }
+    return CleanResult(
+      freedBytes: (m['freedBytes'] as num?)?.toInt() ?? 0,
+      deletedFiles: (m['deletedFiles'] as num?)?.toInt() ?? 0,
+      entries: (m['entries'] as List?)
+              ?.whereType<Map<dynamic, dynamic>>()
+              .map(CleanLogEntry.fromMap)
+              .toList() ??
+          [],
+      categoryBytes: Map<String, int>.unmodifiable(parsed),
+    );
+  }
 }
 
 String formatBytes(int bytes) {

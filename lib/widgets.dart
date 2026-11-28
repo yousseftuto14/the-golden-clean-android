@@ -60,6 +60,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
     required this.outline,
     this.lowInk = false,
     this.custom = false,
+    this.highContrast = false,
   });
 
   final Color primary;
@@ -82,6 +83,10 @@ class AppPalette extends ThemeExtension<AppPalette> {
   /// Vrai uniquement pour le 4e thème (couleurs choisies par l'utilisateur).
   final bool custom;
 
+  /// Palette « Very High Contrast » : bordures et fonds renforcés, indépendante
+  /// des quatre modes de thème (elle les surcharge sans les supprimer).
+  final bool highContrast;
+
   static AppPalette of(BuildContext context) =>
       Theme.of(context).extension<AppPalette>() ?? lightPalette;
 
@@ -102,6 +107,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
     Color? outline,
     bool? lowInk,
     bool? custom,
+    bool? highContrast,
   }) {
     return AppPalette(
       primary: primary ?? this.primary,
@@ -119,6 +125,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
       outline: outline ?? this.outline,
       lowInk: lowInk ?? this.lowInk,
       custom: custom ?? this.custom,
+      highContrast: highContrast ?? this.highContrast,
     );
   }
 
@@ -182,6 +189,26 @@ const AppPalette nightPalette = AppPalette(
   lowInk: false,
 );
 
+/// Palette « Very High Contrast » (WCAG AAA visuel) : fond noir, texte blanc,
+/// accents jaune vif, bordures blanches. Aucune transition de couleur floue.
+const AppPalette highContrastPalette = AppPalette(
+  primary: Color(0xFFFFE600),
+  gold: Color(0xFFFFE600),
+  goldLight: Colors.white,
+  sky: Color(0xFF66E0FF),
+  mint: Color(0xFF66FFB2),
+  background: Colors.black,
+  backgroundDeep: Color(0xFF101010),
+  surface: Color(0xFF0A0A0A),
+  ink: Colors.white,
+  muted: Color(0xFFE0E0E0),
+  destructive: Color(0xFFFF8080),
+  onPrimary: Colors.black,
+  outline: Colors.white,
+  lowInk: true,
+  highContrast: true,
+);
+
 /// Couleurs sémantiques résolues depuis le [Theme] courant.
 /// Le mode clair reste le défaut ; les deux modes sombres sont choisis dans À propos.
 class AppColors {
@@ -227,6 +254,10 @@ class AppColors {
   /// Vrai quand le mode faible encre est actif (porté par le thème courant).
   static bool lowInk(BuildContext context) => AppPalette.of(context).lowInk;
 
+  /// Vrai quand la palette Very High Contrast est active.
+  static bool highContrast(BuildContext context) =>
+      AppPalette.of(context).highContrast;
+
   /// Vrai quand le thème personnalisé est actif.
   static bool isCustom(BuildContext context) => AppPalette.of(context).custom;
 
@@ -243,14 +274,20 @@ BoxDecoration brandDecoration(BuildContext context) {
   // Les trois thèmes historiques gardent exactement leurs couleurs ; seul le
   // thème personnalisé lit l'accent choisi via AppColors.
   final custom = AppColors.isCustom(context);
-  final solid = custom ? AppColors.primary(context) : kPrimary;
+  final highContrast = AppColors.highContrast(context);
+  final solid = highContrast
+      ? Colors.black
+      : (custom ? AppColors.primary(context) : kPrimary);
   if (AppColors.lowInk(context)) {
     return BoxDecoration(
       color: solid,
       borderRadius: BorderRadius.all(
         Radius.circular(AppColors.cornerRadius(context, 22)),
       ),
-      border: Border.all(color: AppColors.outline(context)),
+      border: Border.all(
+        color: AppColors.outline(context),
+        width: highContrast ? 2.5 : 1,
+      ),
     );
   }
   return BoxDecoration(
@@ -295,7 +332,9 @@ class SectionCard extends StatelessWidget {
         color: AppColors.surface(context),
         border: Border.all(
           color: AppColors.outline(context),
-          width: lowInk ? 1.5 : 1.0,
+          width: AppColors.highContrast(context)
+              ? 2.5
+              : (lowInk ? 1.5 : 1.0),
         ),
         borderRadius: BorderRadius.circular(
           AppColors.cornerRadius(context, 20),

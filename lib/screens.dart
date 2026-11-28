@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 
+import 'clean_calendar.dart';
 import 'clean_history.dart';
 import 'clean_profiles.dart';
 import 'config.dart';
+import 'freed_chart.dart';
 import 'html_report.dart';
+import 'i18n.dart';
 import 'models.dart';
 import 'permissions.dart';
 import 'services.dart';
@@ -81,7 +84,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
           ),
           SectionCard(
-            title: 'Performance en direct',
+            title: tr('Performance en direct'),
             icon: Icons.speed,
             child: Column(
               children: [
@@ -381,7 +384,10 @@ class _CleaningScreenState extends State<CleaningScreen> {
       _result = result;
     });
     // Unique source du graphique : le freedBytes réellement renvoyé par le nettoyage.
-    await cleanHistory.record(result);
+    final titles = <String, String>{
+      for (final category in _categories) category.id: category.title,
+    };
+    await cleanHistory.record(result, categoryTitles: titles);
     await _prepare();
   }
 
@@ -590,7 +596,7 @@ class _CleaningScreenState extends State<CleaningScreen> {
               ),
             ),
           SectionCard(
-            title: 'Éléments à nettoyer',
+            title: tr('Éléments à nettoyer'),
             icon: Icons.cleaning_services,
             child: _scanning
                 ? Padding(
@@ -655,7 +661,7 @@ class _CleaningScreenState extends State<CleaningScreen> {
                       ),
           ),
           SectionCard(
-            title: 'Profils personnalisés',
+            title: tr('Profils personnalisés'),
             icon: Icons.bookmark_add,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -783,7 +789,7 @@ class _CleaningScreenState extends State<CleaningScreen> {
           ),
           if (_result != null)
             SectionCard(
-              title: 'Résultat du nettoyage',
+              title: tr('Résultat du nettoyage'),
               icon: Icons.check_circle,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -822,11 +828,20 @@ class _CleaningScreenState extends State<CleaningScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   SectionCard(
-                    title: 'Espace libéré au fil des nettoyages',
+                    title: tr('Répartition réelle par catégorie'),
+                    icon: Icons.pie_chart,
+                    child: FreedPieChart(
+                      slices: cleanHistory.byCategory(),
+                      accent: AppColors.primary(context),
+                      highContrast: AppColors.highContrast(context),
+                    ),
+                  ),
+                  SectionCard(
+                    title: tr('Espace libéré au fil des nettoyages'),
                     icon: Icons.bar_chart,
                     child: values.isEmpty
                         ? Text(
-                            'Aucun nettoyage pour le moment',
+                            tr('Aucun nettoyage pour le moment'),
                             style: TextStyle(
                               fontSize: 13,
                               color: AppColors.muted(context),
@@ -841,7 +856,7 @@ class _CleaningScreenState extends State<CleaningScreen> {
                               ),
                               const SizedBox(height: 8),
                               Text(
-                                'Total libéré : '
+                                '${tr('Total libéré')} : '
                                 '${formatBytes(cleanHistory.totalFreedBytes)} · '
                                 '${values.length} nettoyage(s) enregistré(s)',
                                 style: TextStyle(
@@ -854,11 +869,11 @@ class _CleaningScreenState extends State<CleaningScreen> {
                           ),
                   ),
                   SectionCard(
-                    title: 'Statistiques des 30 derniers jours',
+                    title: tr('Statistiques des 30 derniers jours'),
                     icon: Icons.date_range,
                     child: cleans30 == 0
                         ? Text(
-                            'Aucun nettoyage pour le moment',
+                            tr('Aucun nettoyage pour le moment'),
                             style: TextStyle(
                               fontSize: 13,
                               color: AppColors.muted(context),
@@ -896,7 +911,7 @@ class _CleaningScreenState extends State<CleaningScreen> {
             },
           ),
           SectionCard(
-            title: 'Limite honnête',
+            title: tr('Limite honnête'),
             icon: Icons.info_outline,
             child: Text(
               'Sans root, Android interdit la suppression des caches système '
@@ -952,7 +967,7 @@ class _StorageScreenState extends State<StorageScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           SectionCard(
-            title: 'Espace interne',
+            title: tr('Espace interne'),
             icon: Icons.pie_chart,
             child: Column(
               children: [
@@ -976,7 +991,7 @@ class _StorageScreenState extends State<StorageScreen> {
             ),
           ),
           SectionCard(
-            title: 'Détail par catégorie',
+            title: tr('Détail par catégorie'),
             icon: Icons.folder,
             child: _categories.isEmpty
                 ? const Text('Analyse en cours…')
@@ -992,7 +1007,7 @@ class _StorageScreenState extends State<StorageScreen> {
                   ),
           ),
           SectionCard(
-            title: 'Informations',
+            title: tr('Informations'),
             icon: Icons.info_outline,
             child: Column(
               children: [
@@ -1152,7 +1167,7 @@ class _LogScreenState extends State<LogScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           SectionCard(
-            title: 'Rechercher dans le journal',
+            title: tr('Rechercher dans le journal'),
             icon: Icons.search,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1161,7 +1176,7 @@ class _LogScreenState extends State<LogScreen> {
                   controller: _searchController,
                   onChanged: (v) => setState(() => _query = v),
                   decoration: InputDecoration(
-                    hintText: 'Horodatage, action ou détail…',
+                    hintText: tr('Horodatage, action ou détail…'),
                     prefixIcon: Icon(
                       Icons.search,
                       color: AppColors.primary(context),
@@ -1265,7 +1280,19 @@ class _LogScreenState extends State<LogScreen> {
           ),
           const SizedBox(height: 14),
           SectionCard(
-            title: 'Exporter le journal',
+            title: tr('Calendrier du journal'),
+            icon: Icons.calendar_month,
+            child: AnimatedBuilder(
+              animation: cleanHistory,
+              builder: (context, _) => CleanCalendar(
+                entries: cleanHistory.entries,
+                logs: _entries,
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          SectionCard(
+            title: tr('Exporter le journal'),
             icon: Icons.file_download,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1320,7 +1347,7 @@ class _LogScreenState extends State<LogScreen> {
           ),
           const SizedBox(height: 14),
           SectionCard(
-            title: 'Journal des nettoyages',
+            title: tr('Journal des nettoyages'),
             icon: Icons.article,
             child: _entries.isEmpty
                 ? Text(
@@ -1507,7 +1534,7 @@ class _AboutScreenState extends State<AboutScreen> {
           ),
           const SizedBox(width: 12),
           AccessibleButton(
-            label: 'IMPORTER',
+            label: tr('IMPORTER'),
             icon: Icons.file_upload,
             onPressed: () => Navigator.pop(ctx, true),
           ),
@@ -1556,7 +1583,7 @@ class _AboutScreenState extends State<AboutScreen> {
         ValueListenableBuilder<String>(
           valueListenable: updateStatusNotifier,
           builder: (context, status, _) => SectionCard(
-            title: 'Mises à jour automatiques',
+            title: tr('Mises à jour automatiques'),
             icon: Icons.cloud_download,
             child: Text(
               status,
@@ -1565,10 +1592,10 @@ class _AboutScreenState extends State<AboutScreen> {
           ),
         ),
         SectionCard(
-          title: 'Rechercher manuellement',
+          title: tr('Rechercher manuellement'),
           icon: Icons.refresh,
           child: AccessibleButton(
-            label: 'VÉRIFIER LES MISES À JOUR',
+            label: tr('VÉRIFIER LES MISES À JOUR'),
             icon: Icons.system_update,
             tooltip: 'Contacter GitHub Releases et afficher les choix de téléchargement',
             onPressed: () async {
@@ -1598,7 +1625,7 @@ class _AboutScreenState extends State<AboutScreen> {
         ValueListenableBuilder<int>(
           valueListenable: ThemeSettings.mode,
           builder: (context, mode, _) => SectionCard(
-            title: 'Apparence',
+            title: tr('Apparence'),
             icon: mode == ThemeSettings.modeLight
                 ? Icons.light_mode
                 : (mode == ThemeSettings.modeNightBlue
@@ -1629,7 +1656,7 @@ class _AboutScreenState extends State<AboutScreen> {
         ValueListenableBuilder<double>(
           valueListenable: TextScaleSettings.scale,
           builder: (context, scale, _) => SectionCard(
-            title: 'Taille du texte',
+            title: tr('Taille du texte'),
             icon: Icons.text_fields,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1663,7 +1690,7 @@ class _AboutScreenState extends State<AboutScreen> {
         ValueListenableBuilder<bool>(
           valueListenable: KioskSettings.enabled,
           builder: (context, enabled, _) => SectionCard(
-            title: 'Mode kiosque',
+            title: tr('Mode kiosque'),
             icon: Icons.fullscreen,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1671,7 +1698,7 @@ class _AboutScreenState extends State<AboutScreen> {
                 AccessibleSwitchTile(
                   value: enabled,
                   onChanged: (v) => KioskSettings.setEnabled(v),
-                  title: 'Interface sans barres',
+                  title: tr('Interface sans barres'),
                   subtitle: 'Masque la barre d’état et la navigation. '
                       'Un bouton « QUITTER LE MODE KIOSQUE » reste visible.',
                   icon: Icons.fullscreen,
@@ -1690,12 +1717,12 @@ class _AboutScreenState extends State<AboutScreen> {
         ValueListenableBuilder<bool>(
           valueListenable: HapticSettings.enabled,
           builder: (context, enabled, _) => SectionCard(
-            title: 'Confort tactile',
+            title: tr('Confort tactile'),
             icon: Icons.vibration,
             child: AccessibleSwitchTile(
               value: enabled,
               onChanged: (v) => HapticSettings.setEnabled(v),
-              title: 'Retour haptique',
+              title: tr('Retour haptique'),
               subtitle: 'Vibration légère lors des actions (désactivable)',
               icon: Icons.vibration,
             ),
@@ -1704,12 +1731,12 @@ class _AboutScreenState extends State<AboutScreen> {
         ValueListenableBuilder<bool>(
           valueListenable: LowInkSettings.enabled,
           builder: (context, lowInk, _) => SectionCard(
-            title: 'Mode faible encre',
+            title: tr('Mode faible encre'),
             icon: Icons.brush,
             child: AccessibleSwitchTile(
               value: lowInk,
               onChanged: (v) => LowInkSettings.setEnabled(v),
-              title: 'Affichage sobre',
+              title: tr('Affichage sobre'),
               subtitle: 'Moins d’ombres, de dégradés et de transparences. '
                   'Compatibles avec les 3 thèmes ; le nettoyage et la '
                   'surveillance restent actifs.',
@@ -1717,8 +1744,73 @@ class _AboutScreenState extends State<AboutScreen> {
             ),
           ),
         ),
+        ValueListenableBuilder<bool>(
+          valueListenable: HighContrastSettings.enabled,
+          builder: (context, highContrast, _) => SectionCard(
+            title: tr('Contraste élevé'),
+            icon: Icons.contrast,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AccessibleSwitchTile(
+                  value: highContrast,
+                  onChanged: (v) => HighContrastSettings.setEnabled(v),
+                  title: tr('Contraste élevé'),
+                  subtitle: tr('Palette Very High Contrast : fond noir, texte blanc, '
+                      'bordures épaisses. Compatible avec les 4 thèmes.'),
+                  icon: Icons.contrast,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  tr('Le choix est conservé sur le téléphone. Aucune couleur '
+                      'ni police n’est modifiée pour les nettoyages.'),
+                  style: TextStyle(fontSize: 11, color: AppColors.muted(context)),
+                ),
+              ],
+            ),
+          ),
+        ),
+        ValueListenableBuilder<String>(
+          valueListenable: LanguageSettings.code,
+          builder: (context, language, _) => SectionCard(
+            title: tr('Langue'),
+            icon: Icons.language,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  tr('Le français reste le défaut. L’arabe applique une '
+                      'interface de droite à gauche (RTL), sans toucher aux '
+                      'identifiants ni aux canaux.'),
+                  style: TextStyle(fontSize: 12, color: AppColors.muted(context)),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    AccessibleButton(
+                      label: tr('Français'),
+                      icon: Icons.translate,
+                      filled: language == LanguageSettings.french,
+                      tooltip: tr('Afficher l’interface en français'),
+                      onPressed: () => LanguageSettings.set(LanguageSettings.french),
+                    ),
+                    AccessibleButton(
+                      label: tr('Arabe'),
+                      icon: Icons.translate,
+                      filled: language == LanguageSettings.arabic,
+                      tooltip: tr('Afficher l’interface en arabe (RTL)'),
+                      onPressed: () => LanguageSettings.set(LanguageSettings.arabic),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
         SectionCard(
-          title: 'Réglages · import / export',
+          title: tr('Réglages · import / export'),
           icon: Icons.tune,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1740,14 +1832,14 @@ class _AboutScreenState extends State<AboutScreen> {
                 runSpacing: 8,
                 children: [
                   AccessibleButton(
-                    label: 'EXPORTER',
+                    label: tr('EXPORTER'),
                     icon: Icons.file_upload,
                     filled: false,
                     tooltip: 'Écrire les réglages dans un fichier JSON',
                     onPressed: _exportSettings,
                   ),
                   AccessibleButton(
-                    label: 'IMPORTER',
+                    label: tr('IMPORTER'),
                     icon: Icons.file_download,
                     filled: false,
                     tooltip: 'Choisir un fichier JSON puis confirmer avant écrasement',
@@ -1769,7 +1861,7 @@ class _AboutScreenState extends State<AboutScreen> {
           ),
         ),
         SectionCard(
-          title: 'Rapport HTML',
+          title: tr('Rapport HTML'),
           icon: Icons.description,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1783,7 +1875,7 @@ class _AboutScreenState extends State<AboutScreen> {
               ),
               const SizedBox(height: 12),
               AccessibleButton(
-                label: 'GÉNÉRER LE RAPPORT',
+                label: tr('GÉNÉRER LE RAPPORT'),
                 icon: Icons.file_upload,
                 filled: false,
                 tooltip: 'Écrire rapport_<horodatage>.html dans Téléchargements',
@@ -1808,7 +1900,7 @@ class _AboutScreenState extends State<AboutScreen> {
           builder: (context, snapshot) {
             final lines = snapshot.data ?? <String>[];
             return SectionCard(
-              title: 'Historique des versions',
+              title: tr('Historique des versions'),
               icon: Icons.history,
               child: lines.isEmpty
                   ? const Text(
@@ -1834,7 +1926,7 @@ class _AboutScreenState extends State<AboutScreen> {
           },
         ),
         SectionCard(
-          title: 'Ce que fait cette version',
+          title: tr('Ce que fait cette version'),
           icon: Icons.verified_user,
           child: const Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1849,7 +1941,7 @@ class _AboutScreenState extends State<AboutScreen> {
           ),
         ),
         SectionCard(
-          title: 'Règles de sécurité',
+          title: tr('Règles de sécurité'),
           icon: Icons.security,
           child: const Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1862,7 +1954,7 @@ class _AboutScreenState extends State<AboutScreen> {
           ),
         ),
         SectionCard(
-          title: 'Ce que l’application ne fait pas',
+          title: tr('Ce que l’application ne fait pas'),
           icon: Icons.visibility_off_outlined,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1996,7 +2088,7 @@ class _CustomThemeEditorState extends State<_CustomThemeEditor> {
   @override
   Widget build(BuildContext context) {
     return SectionCard(
-      title: 'Thème personnalisé',
+      title: tr('Thème personnalisé'),
       icon: Icons.palette,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2301,7 +2393,10 @@ class _GuidedCleanScreenState extends State<GuidedCleanScreen> {
       _step = 6;
     });
     // Source unique du graphique : le gain réellement mesuré.
-    await cleanHistory.record(result);
+    final titles = <String, String>{
+      for (final category in _categories) category.id: category.title,
+    };
+    await cleanHistory.record(result, categoryTitles: titles);
     await _analyse();
   }
 
@@ -2384,7 +2479,7 @@ class _GuidedCleanScreenState extends State<GuidedCleanScreen> {
         return [
           if (!_hasAccess)
             SectionCard(
-              title: 'Accès aux fichiers',
+              title: tr('Accès aux fichiers'),
               icon: Icons.folder_shared,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
