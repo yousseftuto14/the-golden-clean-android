@@ -38,6 +38,8 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private var lastScan: MutableMap<String, List<File>> = mutableMapOf()
     private val logFile: File
         get() = File(context.filesDir, "clean_log.txt")
+    private val versionHistoryFile: File
+        get() = File(context.filesDir, "version_history.txt")
     private val dateFormat = SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault())
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
@@ -119,12 +121,14 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             )
             "exportLog" -> result.success(exportLog(call.argument<String>("format") ?: "txt"))
             "getQuarantine" -> result.success(getQuarantine())
+            "getVersionHistory" -> result.success(getVersionHistory())
             else -> result.notImplemented()
         }
     }
 
     private fun getAppInfo(): Map<String, Any> {
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        recordVersion(info.versionName ?: "")
         return mapOf(
             "packageName" to context.packageName,
             "versionName" to (info.versionName ?: ""),
@@ -762,6 +766,26 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 }
             }
             else -> lines.joinToString("\n")
+        }
+    }
+
+    private fun recordVersion(version: String) {
+        if (version.isEmpty()) return
+        try {
+            val lines = if (versionHistoryFile.exists()) versionHistoryFile.readLines() else emptyList()
+            val lastVersion = lines.lastOrNull()?.substringAfterLast("|", "") ?: ""
+            if (lastVersion == version) return
+            versionHistoryFile.appendText("${dateFormat.format(Date())}|$version\n")
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun getVersionHistory(): List<String> {
+        return try {
+            if (!versionHistoryFile.exists()) emptyList()
+            else versionHistoryFile.readLines().filter { it.contains("|") }.takeLast(50).reversed()
+        } catch (_: Exception) {
+            emptyList()
         }
     }
 

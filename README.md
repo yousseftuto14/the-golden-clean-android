@@ -1,33 +1,45 @@
-# Youssef Tuto14 — Android natif (Flutter) v3.0.0
+# Youssef Tuto14 — Android natif (Flutter) v3.4.0
 
 Application Android native Flutter, signée **Youssef Tuto14 / YOU2SEF TU TO 14**.
 
 ## Design bleu / ciel / clair
 - Fond `#EAF3FF`, primaire `#2563EB`, ciel `#38BDF8`, cartes blanches.
-- Navigation basse à 6 onglets : Accueil, Processus, Nettoyage, Stockage, Journal, À propos.
+- Navigation basse à 7 onglets : Accueil, Processus, Nettoyage, Stockage, Journal, Outils, À propos.
 - Jauges, courbes et cartes dessinées en Dart (aucun widget tiers).
+- Cibles tactiles ≥ 48 dp, tooltips et Semantics, retour haptique désactivable.
 
 ## Nettoyage réel (sans root)
-Le plugin Kotlin `DeviceStatsPlugin` analyse et nettoie 5 catégories :
+Le plugin Kotlin `DeviceStatsPlugin` analyse et nettoie 7 catégories :
 1. Cache interne de Youssef Tuto14.
 2. Miniatures d'images et vidéos.
 3. Caches publics des applications (`Android/data/*/cache`).
 4. Fichiers résiduels `.tmp`, `.part`, `crdownload`, vignettes obsolètes.
 5. Anciens APK dans `Téléchargements` (optionnel, décochable).
+6. Anciens téléchargements (> 180 jours).
+7. Anciennes captures d'écran (> 180 jours).
 
 Chaque catégorie affiche le nombre de fichiers, la taille et des exemples.
+Aucune case n'est cochée automatiquement : un résumé exact est affiché avant suppression.
 Chaque nettoyage est **écrit dans le Journal** avec horodatage.
 L'autorisation « Tous les fichiers » est demandée via l'écran Android officiel.
 
 Limite honnête : sans root, Android interdit la suppression des caches système
 (`/data`, `/cache`) et des dossiers privés des autres applications.
 
-## Mises à jour entièrement automatiques
+## Outils avancés
+- Doublons détectés par taille puis SHA-256.
+- Gros fichiers anciens (> 25 Mo, < 180 jours).
+- Suppression définitive après résumé, ou mise en quarantaine réversible.
+- Whitelist persistante et restauration depuis la quarantaine.
+- Export du journal en TXT, JSON et CSV dans `Téléchargements/YoussefTuto14`.
+- Historique des versions installées affiché dans À propos.
+
+## Mises à jour stables et sûres
 - Vérification de `https://api.github.com/repos/yousseftuto14/YoussefTuto14Android/releases/latest` au lancement.
-- Téléchargement automatique puis vérification **SHA-256**.
-- Notification Android puis ouverture automatique de l'installateur.
-- Android impose toujours une confirmation sur l'écran système : c'est une
-  protection du système d'exploitation, impossible à contourner sans root.
+- Notification Android à deux actions : **GITHUB** ou **TÉLÉCHARGER**.
+- Téléchargement dans `Téléchargements/YoussefTuto14`, visible dans le gestionnaire de fichiers.
+- Vérification **taille + SHA-256**, écriture atomique, verrou anti-doublon.
+- Dialogue lisible avec pourcentage, puis confirmation Android obligatoire.
 
 ## Plugin natif
 - RAM, CPU (`/proc/stat`), réseau (TrafficStats), stockage (StatFs), batterie.
@@ -39,6 +51,3 @@ Limite honnête : sans root, Android interdit la suppression des caches système
 flutter analyze
 flutter build apk --release
 ```
-Ou double-cliquer sur `build-apk.bat` (copie l'APK sur le Bureau).
-
-Version : 3.0.0+2 · package `com.youssef.tuto14.android` · minSdk 24 · targetSdk 36.

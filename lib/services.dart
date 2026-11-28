@@ -271,6 +271,17 @@ class StatsService {
       return '';
     }
   }
+
+  static Future<List<String>> getVersionHistory() async {
+    try {
+      final list =
+          await _channel.invokeListMethod<String>('getVersionHistory') ?? [];
+      return list;
+    } catch (e) {
+      debugPrint('getVersionHistory: $e');
+      return <String>[];
+    }
+  }
 }
 
 /// Vérification des releases GitHub. L'application reste locale : seul ce

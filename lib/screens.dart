@@ -836,6 +836,36 @@ class AboutScreen extends StatelessWidget {
             ),
           ),
         ),
+        FutureBuilder<List<String>>(
+          future: StatsService.getVersionHistory(),
+          builder: (context, snapshot) {
+            final lines = snapshot.data ?? <String>[];
+            return SectionCard(
+              title: 'Historique des versions',
+              icon: Icons.history,
+              child: lines.isEmpty
+                  ? const Text(
+                      'Aucune version enregistrée pour le moment.',
+                      style: TextStyle(fontSize: 13),
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: lines.map((line) {
+                        final parts = line.split('|');
+                        final date = parts.first;
+                        final version = parts.length > 1 ? parts.last : '';
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Text(
+                            '$date · v$version',
+                            style: const TextStyle(fontSize: 13),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+            );
+          },
+        ),
         SectionCard(
           title: 'Ce que fait cette version',
           icon: Icons.verified_user,
@@ -845,7 +875,7 @@ class AboutScreen extends StatelessWidget {
               _Bullet('Vérifie GitHub au lancement, télécharge et vérifie le SHA-256'),
               _Bullet('Deux choix : télécharger dans l’app ou ouvrir GitHub'),
               _Bullet('Installation uniquement après accord et confirmation Android'),
-              _Bullet('Analyse 5 catégories de caches et résidus réels'),
+              _Bullet('Analyse 7 catégories de caches et résidus réels'),
               _Bullet('Écrit chaque action dans le Journal'),
               _Bullet('Aucun fichier système supprimé, aucun root requis'),
             ],

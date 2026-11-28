@@ -2,7 +2,7 @@
 class AppConfig {
   static const String appName = 'Youssef Tuto14';
   static const String brand = 'YOU2SEF TU TO 14';
-  static const String version = '3.3.0';
+  static const String version = '3.4.0';
 
   /// Dépôt GitHub hébergeant les Releases de la version Android.
   static const String githubRepo = 'yousseftuto14/YoussefTuto14Android';

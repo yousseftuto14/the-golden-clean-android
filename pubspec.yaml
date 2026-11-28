@@ -1,7 +1,7 @@
 name: youssef_tuto14
 description: "Youssef Tuto14 - nettoyage et optimisation, design bleu ciel clair."
 publish_to: 'none'
-version: 3.3.0+8
+version: 3.4.0+9
 
 environment:
   sdk: ^3.14.0
