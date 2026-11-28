@@ -1,8 +1,11 @@
 package com.youssef.tuto14.android
 
 import android.app.ActivityManager
+import android.app.DownloadManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -74,8 +77,12 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 showNotification(
                     call.argument<String>("title") ?: "Youssef Tuto14",
                     call.argument<String>("body") ?: "",
+                    call.argument<String>("url") ?: "",
+                    call.argument<String>("downloadUrl") ?: "",
+                    call.argument<String>("assetName") ?: "",
                 )
             )
+            "getDownloadsDirectory" -> result.success(getDownloadsDirectory())
             "getAppInfo" -> result.success(getAppInfo())
             "installApk" -> result.success(installApk(call.argument<String>("path")))
             "openUrl" -> result.success(openUrl(call.argument<String>("url")))
@@ -396,7 +403,19 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         return Pair(freed, count)
     }
 
-    private fun showNotification(title: String, body: String): Boolean {
+    private fun getDownloadsDirectory(): String {
+        return Environment
+            .getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            .absolutePath
+    }
+
+    private fun showNotification(
+        title: String,
+        body: String,
+        url: String,
+        downloadUrl: String,
+        assetName: String,
+    ): Boolean {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(
                 context,
@@ -419,13 +438,42 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 )
             }
         }
-        val notification = NotificationCompat.Builder(context, channelId)
+
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val githubPending: PendingIntent? = if (url.isNotBlank()) {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            PendingIntent.getActivity(context, 1002, intent, flags)
+        } else {
+            null
+        }
+        val downloadIntent = Intent(context, UpdateActionReceiver::class.java).apply {
+            action = UpdateActionReceiver.ACTION_DOWNLOAD
+            putExtra("url", downloadUrl)
+            putExtra("name", assetName)
+        }
+        val downloadPending = PendingIntent.getBroadcast(context, 1003, downloadIntent, flags)
+
+        val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle(title)
             .setContentText(body)
             .setAutoCancel(true)
-            .build()
-        manager.notify(1001, notification)
+            .setContentIntent(githubPending ?: downloadPending)
+        if (githubPending != null) {
+            builder.addAction(
+                android.R.drawable.ic_menu_view,
+                "GitHub",
+                githubPending,
+            )
+        }
+        builder.addAction(
+            android.R.drawable.stat_sys_download,
+            "Telecharger",
+            downloadPending,
+        )
+        manager.notify(1001, builder.build())
         return true
     }
 
@@ -462,5 +510,9 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         } catch (_: Exception) {
             false
         }
+    }
+
+    companion object {
+        const val CHANNEL_ID = "youssef_tuto14_updates"
     }
 }

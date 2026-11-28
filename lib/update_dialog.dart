@@ -61,8 +61,9 @@ Future<void> showUpdateDialog(BuildContext context, ReleaseInfo release) async {
               ),
               const SizedBox(height: 12),
               const Text(
-                'Choisis : télécharger directement depuis l’application, '
-                'ou ouvrir la page GitHub pour télécharger toi-même.',
+                'Choisis : GITHUB (page de téléchargement) ou TÉLÉCHARGER '
+                '(le APK sera enregistré dans Téléchargements/YoussefTuto14 '
+                'et visible dans ton gestionnaire de fichiers).',
                 style: TextStyle(color: Colors.black54, fontSize: 12),
               ),
             ],
@@ -71,11 +72,6 @@ Future<void> showUpdateDialog(BuildContext context, ReleaseInfo release) async {
       ),
       actionsPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
       actions: [
-        TextButton(
-          style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
-          onPressed: () => Navigator.pop(ctx, 'later'),
-          child: const Text('PLUS TARD'),
-        ),
         TextButton(
           style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
           onPressed: () => Navigator.pop(ctx, 'github'),
@@ -92,6 +88,11 @@ Future<void> showUpdateDialog(BuildContext context, ReleaseInfo release) async {
           ),
           onPressed: () => Navigator.pop(ctx, 'download'),
           child: const Text('TÉLÉCHARGER'),
+        ),
+        TextButton(
+          style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
+          onPressed: () => Navigator.pop(ctx, 'later'),
+          child: const Text('PLUS TARD'),
         ),
       ],
     ),

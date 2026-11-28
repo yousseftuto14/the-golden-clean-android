@@ -102,11 +102,32 @@ class StatsService {
     }
   }
 
-  static Future<bool> showNotification(String title, String body) async {
+  /// Dossier Téléchargements public, visible dans le gestionnaire de fichiers.
+  static Future<String> getDownloadsDirectory() async {
+    try {
+      return await _channel.invokeMethod<String>('getDownloadsDirectory') ??
+          '/storage/emulated/0/Download';
+    } catch (e) {
+      debugPrint('getDownloadsDirectory: $e');
+      return '/storage/emulated/0/Download';
+    }
+  }
+
+  /// Notification avec deux actions directes : GitHub et Téléchargement.
+  static Future<bool> showNotification(
+    String title,
+    String body, {
+    String url = '',
+    String downloadUrl = '',
+    String assetName = '',
+  }) async {
     try {
       return await _channel.invokeMethod<bool>('showNotification', {
             'title': title,
             'body': body,
+            'url': url,
+            'downloadUrl': downloadUrl,
+            'assetName': assetName,
           }) ??
           false;
     } catch (e) {
@@ -207,8 +228,10 @@ class UpdateService {
     ReleaseInfo release, {
     void Function(double progress)? onProgress,
   }) async {
-    final dir = Directory.systemTemp;
-    final folder = Directory('${dir.path}${Platform.pathSeparator}YoussefTuto14Updates');
+    // On écrit dans le dossier Téléchargements public pour que le fichier
+    // apparaisse directement dans le gestionnaire de fichiers Android.
+    final downloads = await StatsService.getDownloadsDirectory();
+    final folder = Directory('$downloads${Platform.pathSeparator}YoussefTuto14');
     if (!await folder.exists()) await folder.create(recursive: true);
     final file = File('${folder.path}${Platform.pathSeparator}${release.assetName}');
 

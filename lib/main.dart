@@ -89,7 +89,16 @@ class _MainShellState extends State<MainShell> {
 
     updateStatusNotifier.value =
         'Version ${release.version} trouvée · choix du téléchargement…';
+    // Notification avec deux actions directes : GitHub ou téléchargement.
+    await StatsService.showNotification(
+      'Mise à jour disponible',
+      'Version ${release.version} : choisis GitHub ou Télécharger.',
+      url: release.htmlUrl,
+      downloadUrl: release.downloadUrl,
+      assetName: release.assetName,
+    );
     // Dialogue explicite : texte lisible, deux choix, puis confirmation d'installation.
+    if (!mounted) return;
     await showUpdateDialog(context, release);
   }
 

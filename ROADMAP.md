@@ -88,5 +88,6 @@ Chaque élément livré doit être mesurable réellement et journalisé.
    considère la stable comme plus récente que la bêta : les beta-testeurs reçoivent l'update.
 5. Répéter pour la version suivante.
 
-Version courante : **3.1.0-beta.2** (dialogue de mise à jour explicite : texte lisible,
-deux choix de téléchargement, confirmation d'installation séparée).
+Version courante : **3.1.0-beta.3** (notification à deux actions GitHub / Télécharger,
+APK enregistré dans `Téléchargements/YoussefTuto14` visible dans le gestionnaire de
+fichiers, dialogue de mise à jour lisible et confirmation d'installation séparée).
