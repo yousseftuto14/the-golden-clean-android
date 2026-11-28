@@ -79,15 +79,12 @@ Chaque élément livré doit être mesurable réellement et journalisé.
 
 ---
 
-## Cycle Bêta → Stable (procédure)
-1. Publier une Release GitHub **Pré-release** : tag `vX.Y.Z-beta.N`, notes marquées BÊTA.
-2. `releases/latest` ignore les pré-releases : les utilisateurs stables ne reçoivent pas la bêta.
-3. Tester la bêta, corriger les briques, incrémenter `beta.N`.
-4. Quand tout est bon, créer la Release **stable** `vX.Y.Z` avec les mêmes corrections et
-   `prerelease = false`. Le comparateur de versions (`models.dart` et `updater.py`)
-   considère la stable comme plus récente que la bêta : les beta-testeurs reçoivent l'update.
-5. Répéter pour la version suivante.
-
-Version courante : **3.1.0-beta.3** (notification à deux actions GitHub / Télécharger,
-APK enregistré dans `Téléchargements/YoussefTuto14` visible dans le gestionnaire de
-fichiers, dialogue de mise à jour lisible et confirmation d'installation séparée).
+## Politique de publication : stable uniquement
+- Décision utilisateur : **plus aucune pré-release**. Toute version publiée est stable.
+- Chaque release utilisation un tag `vX.Y.Z`, `prerelease = false`, `draft = false`.
+- `releases/latest` pointe donc toujours sur la version stable courante.
+- Le comparateur de versions (`models.dart` et `updater.py`) reste compatible bêta pour
+  l'historique, mais aucune nouvelle bêta ne sera publiée.
+- Version courante : **3.1.0 stable** (notification à deux actions GitHub / Télécharger,
+  APK enregistré dans `Téléchargements/YoussefTuto14` visible dans le gestionnaire de
+  fichiers, dialogue de mise à jour lisible et confirmation d'installation séparée).
