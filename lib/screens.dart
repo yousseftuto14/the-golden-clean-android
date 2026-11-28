@@ -5,12 +5,10 @@ import 'package:flutter/material.dart';
 import 'config.dart';
 import 'models.dart';
 import 'services.dart';
+import 'state.dart';
 import 'ui_kit.dart';
+import 'update_dialog.dart';
 import 'widgets.dart';
-
-/// Statut global des mises à jour, écrit par [MainShell] et affiché partout.
-final ValueNotifier<String> updateStatusNotifier =
-    ValueNotifier<String>('Recherche de mise à jour…');
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -794,6 +792,31 @@ class AboutScreen extends StatelessWidget {
             child: Text(status, style: const TextStyle(fontSize: 13)),
           ),
         ),
+        SectionCard(
+          title: 'Rechercher manuellement',
+          icon: Icons.refresh,
+          child: AccessibleButton(
+            label: 'VÉRIFIER LES MISES À JOUR',
+            icon: Icons.system_update,
+            tooltip: 'Contacter GitHub Releases et afficher les choix de téléchargement',
+            onPressed: () async {
+              updateStatusNotifier.value = 'Recherche de mise à jour…';
+              final release = await UpdateService.checkLatest(android: true);
+              if (!context.mounted) return;
+              if (release == null) {
+                updateStatusNotifier.value =
+                    'Aucune nouvelle version (v$AppConfig.version).';
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Tu es à jour.')),
+                );
+                return;
+              }
+              updateStatusNotifier.value =
+                  'Version ${release.version} trouvée · choisis le téléchargement';
+              await showUpdateDialog(context, release);
+            },
+          ),
+        ),
         ValueListenableBuilder<bool>(
           valueListenable: HapticSettings.enabled,
           builder: (context, enabled, _) => SectionCard(
@@ -815,7 +838,8 @@ class AboutScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _Bullet('Vérifie GitHub au lancement, télécharge et vérifie le SHA-256'),
-              _Bullet('Ouvre automatiquement l’installateur Android (confirmation requise)'),
+              _Bullet('Deux choix : télécharger dans l’app ou ouvrir GitHub'),
+              _Bullet('Installation uniquement après accord et confirmation Android'),
               _Bullet('Analyse 5 catégories de caches et résidus réels'),
               _Bullet('Écrit chaque action dans le Journal'),
               _Bullet('Aucun fichier système supprimé, aucun root requis'),

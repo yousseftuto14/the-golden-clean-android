@@ -88,4 +88,5 @@ Chaque élément livré doit être mesurable réellement et journalisé.
    considère la stable comme plus récente que la bêta : les beta-testeurs reçoivent l'update.
 5. Répéter pour la version suivante.
 
-Version courante : **3.1.0-beta.1** (phase 1 accessibilité/sécurité).
+Version courante : **3.1.0-beta.2** (dialogue de mise à jour explicite : texte lisible,
+deux choix de téléchargement, confirmation d'installation séparée).

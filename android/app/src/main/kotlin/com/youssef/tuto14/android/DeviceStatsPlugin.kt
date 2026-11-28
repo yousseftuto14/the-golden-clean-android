@@ -78,6 +78,7 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             )
             "getAppInfo" -> result.success(getAppInfo())
             "installApk" -> result.success(installApk(call.argument<String>("path")))
+            "openUrl" -> result.success(openUrl(call.argument<String>("url")))
             else -> result.notImplemented()
         }
     }
@@ -441,6 +442,19 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "application/vnd.android.package-archive")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun openUrl(url: String?): Boolean {
+        if (url.isNullOrEmpty()) return false
+        return try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)

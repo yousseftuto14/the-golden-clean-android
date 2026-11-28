@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'config.dart';
 import 'screens.dart';
 import 'services.dart';
+import 'state.dart';
 import 'ui_kit.dart';
+import 'update_dialog.dart';
 import 'widgets.dart';
 
 Future<void> main() async {
@@ -78,6 +80,7 @@ class _MainShellState extends State<MainShell> {
     final release = await UpdateService.checkLatest(
       android: defaultTargetPlatform == TargetPlatform.android,
     );
+    if (!mounted) return;
     if (release == null) {
       updateStatusNotifier.value =
           'Application à jour (v${AppConfig.version}) · vérification auto activée';
@@ -85,22 +88,9 @@ class _MainShellState extends State<MainShell> {
     }
 
     updateStatusNotifier.value =
-        'Version ${release.version} trouvée · téléchargement automatique…';
-    try {
-      final path = await UpdateService.download(release);
-      updateStatusNotifier.value =
-          'Version ${release.version} vérifiée (SHA-256 OK) · ouverture de l’installateur…';
-      await StatsService.showNotification(
-        'Mise à jour Youssef Tuto14',
-        'Version ${release.version} prête. Confirme l’installation sur Android.',
-      );
-      final ok = await StatsService.installApk(path);
-      updateStatusNotifier.value = ok
-          ? 'Installateur ouvert · confirme sur ton téléphone'
-          : 'APK vérifié dans $path · ouvre-le pour installer';
-    } catch (e) {
-      updateStatusNotifier.value = 'Mise à jour impossible : $e';
-    }
+        'Version ${release.version} trouvée · choix du téléchargement…';
+    // Dialogue explicite : texte lisible, deux choix, puis confirmation d'installation.
+    await showUpdateDialog(context, release);
   }
 
   @override

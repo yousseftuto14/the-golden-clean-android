@@ -135,6 +135,18 @@ class StatsService {
       return false;
     }
   }
+
+  /// Ouvre une URL dans le navigateur via un Intent Android.
+  static Future<bool> openUrl(String url) async {
+    if (defaultTargetPlatform != TargetPlatform.android) return false;
+    try {
+      final ok = await _channel.invokeMethod<bool>('openUrl', {'url': url});
+      return ok ?? false;
+    } catch (e) {
+      debugPrint('openUrl: $e');
+      return false;
+    }
+  }
 }
 
 /// Vérification des releases GitHub. L'application reste locale : seul ce
@@ -191,7 +203,10 @@ class UpdateService {
     }
   }
 
-  static Future<String> download(ReleaseInfo release) async {
+  static Future<String> download(
+    ReleaseInfo release, {
+    void Function(double progress)? onProgress,
+  }) async {
     final dir = Directory.systemTemp;
     final folder = Directory('${dir.path}${Platform.pathSeparator}YoussefTuto14Updates');
     if (!await folder.exists()) await folder.create(recursive: true);
@@ -202,9 +217,16 @@ class UpdateService {
     if (response.statusCode != 200) {
       throw HttpException('Téléchargement impossible (${response.statusCode})');
     }
+    final total = response.contentLength ?? release.size;
+    var received = 0;
     final sink = file.openWrite();
-    await response.stream.pipe(sink);
+    await for (final chunk in response.stream) {
+      sink.add(chunk);
+      received += chunk.length;
+      if (total > 0) onProgress?.call((received / total).clamp(0.0, 1.0));
+    }
     await sink.close();
+    onProgress?.call(1.0);
 
     if (release.sha256.isNotEmpty) {
       final bytes = await file.readAsBytes();
