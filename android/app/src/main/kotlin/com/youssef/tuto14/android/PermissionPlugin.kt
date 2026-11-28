@@ -5,9 +5,12 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.usb.UsbManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.Executors
@@ -51,6 +54,7 @@ class PermissionPlugin :
         private const val NOT_APPLICABLE = "not_applicable"
         private const val REQUEST_PICK_REMOVABLE_TREE = 3201
         private const val REQUEST_PICK_PHOTO = 3202
+        private const val REQUEST_PICK_REMOVABLE_DEST = 3203
         private const val REQUEST_NOTIFICATIONS = 2001
 
         // Whitelist stricte : seuls ces résidus sont candidats, jamais les
@@ -61,6 +65,11 @@ class PermissionPlugin :
         private const val MAX_FILES = 2000
         private const val MAX_DEPTH = 6
         private const val MAX_SIZE_BYTES = 2L * 1024 * 1024 * 1024
+
+        // Classe d'interface USB « stockage de masse » (USB Mass Storage).
+        private const val MASS_STORAGE_CLASS = 0x08
+        private const val MAX_COPY_FILES = 200
+        private const val COPY_BUFFER_BYTES = 64 * 1024
     }
 
     private lateinit var channel: MethodChannel
@@ -69,7 +78,11 @@ class PermissionPlugin :
     private var pendingTreeResult: MethodChannel.Result? = null
     private var pendingPhotoResult: MethodChannel.Result? = null
     private var pendingNotificationResult: MethodChannel.Result? = null
+    private var pendingCopyResult: MethodChannel.Result? = null
+    private var pendingCopySources: List<String> = emptyList()
     private val photoExecutor = Executors.newSingleThreadExecutor()
+    private val copyExecutor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private data class PendingDoc(
         val id: String,
@@ -94,6 +107,8 @@ class PermissionPlugin :
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         channel.setMethodCallHandler(null)
+        photoExecutor.shutdown()
+        copyExecutor.shutdown()
     }
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
@@ -120,12 +135,16 @@ class PermissionPlugin :
         pendingPhotoResult = null
         pendingNotificationResult?.success(false)
         pendingNotificationResult = null
+        pendingCopyResult?.error("CANCELLED", "Copie interrompue.", null)
+        pendingCopyResult = null
+        pendingCopySources = emptyList()
         resetScan()
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "getPermissionStatuses" -> result.success(statuses())
+            "getUsbOtgStatus" -> result.success(usbOtgStatus())
             "requestNotifications" -> requestNotifications(result)
             "openPermissionSettings" -> result.success(
                 openSettings(call.argument<String>("kind"))
@@ -145,6 +164,10 @@ class PermissionPlugin :
             }
             "deleteRemovableDocuments" -> result.success(
                 deleteRemovable(call.argument<List<String>>("uris") ?: emptyList())
+            )
+            "copyRemovableDocuments" -> copyRemovableDocuments(
+                call.argument<List<String>>("uris") ?: emptyList(),
+                result,
             )
             else -> result.notImplemented()
         }
@@ -189,6 +212,45 @@ class PermissionPlugin :
             grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
         )
         return true
+    }
+
+    /**
+     * Détection honnête de l'hôte USB/OTG. `getDeviceList()` ne demande aucune
+     * autorisation : l'énumération des classes d'interface suffit à distinguer
+     * un stockage de masse. Aucun accès au contenu n'est tenté ici : SAF reste
+     * obligatoire pour lire ou modifier des fichiers.
+     */
+    private fun usbOtgStatus(): Map<String, Any?> = try {
+        val host = context.packageManager
+            .hasSystemFeature(PackageManager.FEATURE_USB_HOST)
+        val usb = context.getSystemService(Context.USB_SERVICE) as? UsbManager
+        val devices = usb?.deviceList?.values?.toList() ?: emptyList()
+        val massStorage = devices.any { device ->
+            (0 until device.interfaceCount).any { index ->
+                device.getInterface(index).interfaceClass == MASS_STORAGE_CLASS
+            }
+        }
+        val message = when {
+            !host -> "Cet appareil n'expose pas l'hôte USB (OTG) : aucun OTG détectable."
+            devices.isEmpty() -> "Aucun OTG connecté."
+            massStorage -> "OTG détecté : ${devices.size} périphérique(s), dont un stockage de masse."
+            else -> "${devices.size} périphérique(s) USB connecté(s), aucun classé stockage de masse."
+        }
+        mapOf(
+            "supported" to host,
+            "connected" to devices.isNotEmpty(),
+            "massStorage" to massStorage,
+            "count" to devices.size,
+            "message" to message,
+        )
+    } catch (e: Exception) {
+        mapOf(
+            "supported" to false,
+            "connected" to false,
+            "massStorage" to false,
+            "count" to 0,
+            "message" to "Détection USB indisponible : ${e.message ?: "erreur inconnue"}.",
+        )
     }
 
     private fun state(granted: Boolean): String = if (granted) GRANTED else DENIED
@@ -369,6 +431,32 @@ class PermissionPlugin :
             }
             return true
         }
+        if (requestCode == REQUEST_PICK_REMOVABLE_DEST) {
+            val pending = pendingCopyResult ?: return true
+            pendingCopyResult = null
+            val sources = pendingCopySources
+            pendingCopySources = emptyList()
+            if (resultCode != Activity.RESULT_OK || data?.data == null) {
+                mainHandler.post { pending.success(mapOf("count" to 0, "bytes" to 0, "failed" to 0, "cancelled" to true, "error" to null)) }
+                return true
+            }
+            val tree = data.data!!
+            copyExecutor.execute {
+                val outcome = try {
+                    copyToTree(tree, sources)
+                } catch (e: Exception) {
+                    mapOf<String, Any?>(
+                        "count" to 0,
+                        "bytes" to 0,
+                        "failed" to sources.size,
+                        "cancelled" to false,
+                        "error" to (e.message ?: "Copie impossible."),
+                    )
+                }
+                mainHandler.post { pending.success(outcome) }
+            }
+            return true
+        }
         if (requestCode != REQUEST_PICK_REMOVABLE_TREE) return false
         val pending = pendingTreeResult ?: return true
         pendingTreeResult = null
@@ -397,6 +485,89 @@ class PermissionPlugin :
             )
         )
         return true
+    }
+
+    /** Copie SAF : l'utilisateur choisit le dossier de destination lui-même.
+     *  Aucun chemin n'est deviné, aucune source n'est modifiée, aucun fichier
+     *  n'est supprimé. Les octets sont comptés réellement pendant la copie.
+     */
+    private fun copyRemovableDocuments(uris: List<String>, result: MethodChannel.Result) {
+        if (pendingCopyResult != null) {
+            result.error("BUSY", "Une copie est déjà en cours.", null)
+            return
+        }
+        val sources = uris.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(MAX_COPY_FILES)
+        if (sources.isEmpty()) {
+            result.error("EMPTY", "Sélectionne au moins un fichier à transférer.", null)
+            return
+        }
+        val activity = activityBinding?.activity
+        if (activity == null) {
+            result.error("NO_ACTIVITY", "Le sélecteur SAF nécessite une activité.", null)
+            return
+        }
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+        }
+        pendingCopyResult = result
+        pendingCopySources = sources
+        try {
+            @Suppress("DEPRECATION")
+            activity.startActivityForResult(intent, REQUEST_PICK_REMOVABLE_DEST)
+        } catch (e: Exception) {
+            pendingCopyResult = null
+            pendingCopySources = emptyList()
+            result.error("PICK_FAILED", e.message ?: "Sélecteur SAF indisponible.", null)
+        }
+    }
+
+    private fun copyToTree(treeUri: Uri, sources: List<String>): Map<String, Any?> {
+        val resolver = context.contentResolver
+        var copied = 0
+        var bytes = 0L
+        val failed = mutableListOf<String>()
+        for (raw in sources) {
+            val source = try {
+                Uri.parse(raw)
+            } catch (_: Exception) {
+                failed.add(raw)
+                continue
+            }
+            try {
+                val name = displayName(source) ?: source.lastPathSegment ?: "fichier_$copied"
+                val mime = resolver.getType(source) ?: "application/octet-stream"
+                val target = DocumentsContract.createDocument(resolver, treeUri, mime, name)
+                    ?: throw IllegalStateException("Création SAF refusée.")
+                val input = resolver.openInputStream(source)
+                    ?: throw IllegalStateException("Flux source indisponible.")
+                input.use { stream ->
+                    val output = resolver.openOutputStream(target)
+                        ?: throw IllegalStateException("Flux destination indisponible.")
+                    output.use { sink ->
+                        val buffer = ByteArray(COPY_BUFFER_BYTES)
+                        while (true) {
+                            val read = stream.read(buffer)
+                            if (read <= 0) break
+                            sink.write(buffer, 0, read)
+                            bytes += read
+                        }
+                        sink.flush()
+                    }
+                }
+                copied++
+            } catch (e: Exception) {
+                android.util.Log.d("PermissionPlugin", "Copie SAF impossible: ${e.message}")
+                failed.add(raw)
+            }
+        }
+        return mapOf(
+            "count" to copied,
+            "bytes" to bytes,
+            "failed" to failed.size,
+            "error" to null,
+        )
     }
 
     private fun displayName(uri: Uri): String? {

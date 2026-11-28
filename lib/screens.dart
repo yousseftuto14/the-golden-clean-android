@@ -7,20 +7,29 @@ import 'clean_profiles.dart';
 import 'accessibility_guide.dart';
 import 'config.dart';
 import 'dashboard_order.dart';
+import 'dyslexia.dart';
+import 'favorites.dart';
 import 'freed_chart.dart';
 import 'gpg_card.dart';
+import 'hibernation.dart';
 import 'html_report.dart';
 import 'i18n.dart';
+import 'live_meters.dart';
 import 'models.dart';
+import 'permission_history.dart';
+import 'permission_history_screen.dart';
+import 'process_search.dart';
 import 'permissions.dart';
 import 'photo_background.dart';
 import 'services.dart';
 import 'session_timer.dart';
+import 'sound_feedback.dart';
 import 'settings_history_screen.dart';
 import 'state.dart';
 import 'theme.dart';
 import 'ui_kit.dart';
 import 'update_dialog.dart';
+import 'version_compare_screen.dart';
 import 'version_history.dart';
 import 'widgets.dart';
 
@@ -92,21 +101,37 @@ class _DashboardScreenState extends State<DashboardScreen> {
         title: tr('Performance en direct'),
         icon: Icons.speed,
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            MetricBar(
-              label: 'Processeur',
-              percent: _stats.cpuPercent,
-              color: AppColors.primary(context),
-              trailing: '${_stats.cpuPercent.toStringAsFixed(0)} %',
-            ),
-            MetricBar(
-              label: 'Mémoire RAM',
-              percent: _stats.memoryPercent,
-              color: AppColors.sky(context),
-              trailing: '${_stats.memoryPercent.toStringAsFixed(0)} %',
+            // Hauteur fixe : les jauges et la courbe ne décalent aucune carte.
+            SizedBox(
+              height: 112,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  LiveGauge(
+                    label: 'CPU',
+                    percent: _stats.cpuPercent,
+                    detail: 'mesure /proc/stat',
+                    color: AppColors.primary(context),
+                    backgroundColor: AppColors.backgroundDeep(context),
+                  ),
+                  LiveGauge(
+                    label: 'RAM',
+                    percent: _stats.memoryPercent,
+                    detail: '${formatBytes(_stats.usedMemory)} utilisés',
+                    color: AppColors.sky(context),
+                    backgroundColor: AppColors.backgroundDeep(context),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 4),
-            Sparkline(values: _cpuHistory, color: AppColors.primary(context)),
+            Sparkline(
+              values: _cpuHistory,
+              color: AppColors.primary(context),
+              height: 64,
+            ),
           ],
         ),
       ),
@@ -133,22 +158,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
               icon: Icons.upload,
               color: AppColors.mint(context),
             ),
-            StatTile(
-              label: 'Batterie',
-              value: _stats.batteryPercent < 0
-                  ? '—'
-                  : '${_stats.batteryPercent.toStringAsFixed(0)} %',
-              icon: Icons.battery_std,
+            BatteryStatTile(
+              percent: _stats.batteryPercent,
+              charging: _stats.isCharging,
               color: Colors.amber,
-              subtitle: _stats.isCharging ? 'En charge' : 'Sur batterie',
             ),
             StatTile(
-              label: 'Version',
-              value: _stats.versionName.isEmpty
-                  ? AppConfig.version
-                  : _stats.versionName,
-              icon: Icons.info_outline,
-              color: AppColors.primary(context),
+              label: 'RAM libre',
+              value: formatBytes(_stats.freeMemory),
+              icon: Icons.memory,
+              color: AppColors.sky(context),
+              subtitle: '${formatBytes(_stats.totalMemory)} au total',
             ),
           ],
         ),
@@ -258,7 +278,7 @@ class _BrandHeader extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 16),
       padding: const EdgeInsets.all(20),
       decoration: brandDecoration(context),
-      child: const Column(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
@@ -279,6 +299,14 @@ class _BrandHeader extends StatelessWidget {
             'Nettoyage réel · Mises à jour auto · Signé Youssef',
             style: TextStyle(color: Colors.white70, fontSize: 12),
           ),
+          SizedBox(height: 6),
+          Semantics(
+            label: 'Version ${AppConfig.version}',
+            child: Text(
+              'v${AppConfig.version}',
+              style: TextStyle(color: Colors.white54, fontSize: 10),
+            ),
+          ),
         ],
       ),
     );
@@ -296,6 +324,8 @@ class _ProcessesScreenState extends State<ProcessesScreen> {
   List<ProcessInfo> _processes = [];
   String _query = '';
   bool _loading = true;
+  bool _usageAccess = false;
+  String? _error;
 
   @override
   void initState() {
@@ -304,29 +334,53 @@ class _ProcessesScreenState extends State<ProcessesScreen> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
-    final list = await StatsService.getProcesses();
     if (!mounted) return;
     setState(() {
-      _processes = list;
-      _loading = false;
+      _loading = true;
+      _error = null;
     });
+    final results = await Future.wait([
+      StatsService.getProcesses(),
+      StatsService.hasUsageStatsAccess(),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _processes = results[0] as List<ProcessInfo>;
+      _usageAccess = results[1] as bool;
+      _loading = false;
+      if (_processes.isEmpty && !_usageAccess) {
+        _error = 'Android masque les processus des autres applications depuis '
+            'la version 5.0. Sans « Accès aux données d’utilisation », seul le '
+            'processus de The Golden Clean est visible.';
+      }
+    });
+  }
+
+  Future<void> _openUsageSettings() async {
+    HapticSettings.tap();
+    await HibernationService.openUsageAccessSettings();
+    await _load();
   }
 
   @override
   Widget build(BuildContext context) {
-    final filtered = _processes
-        .where((p) => p.name.toLowerCase().contains(_query.toLowerCase()))
-        .toList();
+    final filtered = searchProcesses(_processes, _query);
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
           child: TextField(
             onChanged: (v) => setState(() => _query = v),
             decoration: InputDecoration(
-              hintText: 'Rechercher un processus…',
+              hintText: 'Rechercher : nom, package ou PID',
               prefixIcon: Icon(Icons.search, color: AppColors.primary(context)),
+              suffixIcon: _query.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Effacer la recherche',
+                      icon: const Icon(Icons.clear),
+                      onPressed: () => setState(() => _query = ''),
+                    ),
               filled: true,
               fillColor: AppColors.surface(context),
               border: OutlineInputBorder(
@@ -336,6 +390,45 @@ class _ProcessesScreenState extends State<ProcessesScreen> {
             ),
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _usageAccess
+                      ? '${distinctProcessCount(_processes)} observation(s) réelle(s) '
+                          '· applications récentes autorisées'
+                      : '${distinctProcessCount(_processes)} observation(s) '
+                          '· accès aux usages non accordé',
+                  style: TextStyle(fontSize: 11, color: AppColors.muted(context)),
+                ),
+              ),
+              SizedBox(
+                height: 48,
+                child: IconButton(
+                  tooltip: 'Actualiser la liste des processus',
+                  icon: const Icon(Icons.refresh),
+                  onPressed: _loading ? null : _load,
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (!_usageAccess)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: SizedBox(
+              width: double.infinity,
+              child: AccessibleButton(
+                label: 'ACTIVER L’ACCÈS AUX USAGES',
+                icon: Icons.open_in_new,
+                filled: false,
+                tooltip: 'Ouvrir le réglage Android « Accès aux données d’utilisation »',
+                onPressed: _openUsageSettings,
+              ),
+            ),
+          ),
         Expanded(
           child: _loading
               ? Center(
@@ -344,7 +437,34 @@ class _ProcessesScreenState extends State<ProcessesScreen> {
                   ),
                 )
               : filtered.isEmpty
-                  ? const Center(child: Text('Aucun processus visible.'))
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              _query.isEmpty
+                                  ? (_error ??
+                                      'Aucun processus observable sur cet appareil.')
+                                  : 'Aucun résultat pour « $_query ».',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: AppColors.muted(context),
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            AccessibleButton(
+                              label: 'RÉACTUALISER',
+                              icon: Icons.refresh,
+                              filled: false,
+                              onPressed: _load,
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
                   : RefreshIndicator(
                       onRefresh: _load,
                       child: ListView.builder(
@@ -352,6 +472,8 @@ class _ProcessesScreenState extends State<ProcessesScreen> {
                         itemCount: filtered.length,
                         itemBuilder: (context, index) {
                           final p = filtered[index];
+                          final memoryKnown =
+                              p.source != 'usage_stats' || p.memoryMb > 0;
                           return Card(
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(14),
@@ -369,13 +491,21 @@ class _ProcessesScreenState extends State<ProcessesScreen> {
                                 ),
                               ),
                               title: Text(
-                                p.name,
+                                p.displayName,
                                 style: const TextStyle(fontSize: 13),
                                 overflow: TextOverflow.ellipsis,
                               ),
-                              subtitle: Text('PID ${p.pid}'),
+                              subtitle: Text(
+                                p.pid > 0
+                                    ? 'PID ${p.pid} · ${p.packageName.isEmpty ? p.name : p.packageName}'
+                                    : '${p.packageName} · application récente',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                               trailing: Text(
-                                '${p.memoryMb.toStringAsFixed(1)} Mo',
+                                memoryKnown
+                                    ? '${p.memoryMb.toStringAsFixed(1)} Mo'
+                                    : 'RAM —',
                                 style: TextStyle(
                                   color: AppColors.primary(context),
                                   fontWeight: FontWeight.w700,
@@ -414,6 +544,7 @@ class _CleaningScreenState extends State<CleaningScreen> {
   void initState() {
     super.initState();
     cleanProfilesRevision.addListener(_onProfilesChanged);
+    CleaningFavorites.ids.addListener(_onFavoritesChanged);
     _prepare();
     _loadProfiles();
   }
@@ -421,11 +552,26 @@ class _CleaningScreenState extends State<CleaningScreen> {
   @override
   void dispose() {
     cleanProfilesRevision.removeListener(_onProfilesChanged);
+    CleaningFavorites.ids.removeListener(_onFavoritesChanged);
     _profileNameController.dispose();
     super.dispose();
   }
 
   void _onProfilesChanged() => _loadProfiles();
+  void _onFavoritesChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// Les favoris remontent en tête sans modifier l'ordre réel des catégories.
+  List<CleanCategory> get _orderedCategories =>
+      pinFavorites(_categories, CleaningFavorites.ids.value);
+
+  Future<void> _toggleFavorite(String id) async {
+    HapticSettings.light();
+    final ok = await CleaningFavorites.toggle(id);
+    if (!mounted || ok) return;
+    setState(() {});
+  }
 
   Future<void> _loadProfiles() async {
     final list = await loadProfiles();
@@ -445,11 +591,22 @@ class _CleaningScreenState extends State<CleaningScreen> {
       _selected.clear();
       _scanning = false;
     });
+    SoundFeedback.scanCompleted();
   }
 
   Future<void> _requestAccess() async {
+    await PermissionHistory.record(
+      'stockage (tous les fichiers)',
+      'demandée',
+      detail: 'Ouverture du réglage Android par l’utilisateur',
+    );
     await StatsService.requestStorageAccess();
     await Future<void>.delayed(const Duration(seconds: 2));
+    final granted = await StatsService.hasStorageAccess();
+    await PermissionHistory.record(
+      'stockage (tous les fichiers)',
+      granted ? 'accordée' : 'non accordée',
+    );
     await _prepare();
   }
 
@@ -693,34 +850,54 @@ class _CleaningScreenState extends State<CleaningScreen> {
                     ? const Text('Aucun élément détecté.')
                     : Column(
                         children: [
-                          ..._categories.map(
-                            (c) => AccessibleCheckboxTile(
-                              value: _selected.contains(c.id),
-                              onChanged: (value) => setState(() {
-                                if (value == true) {
-                                  _selected.add(c.id);
-                                } else {
-                                  _selected.remove(c.id);
-                                }
-                              }),
-                              icon: c.id == 'old_apks'
-                                  ? Icons.android
-                                  : Icons.delete_sweep,
-                              title: c.title,
-                              subtitle: '${c.description}\n'
-                                  '${c.fileCount} fichiers · ${formatBytes(c.bytes)}'
-                                  '${c.samples.isEmpty ? '' : ' · ex. ${c.samples.first}'}',
-                            ),
+                          ..._orderedCategories.map(
+                            (c) {
+                              final favorite = CleaningFavorites.isFavorite(c.id);
+                              return AccessibleCheckboxTile(
+                                value: _selected.contains(c.id),
+                                onChanged: (value) => setState(() {
+                                  if (value == true) {
+                                    _selected.add(c.id);
+                                  } else {
+                                    _selected.remove(c.id);
+                                  }
+                                }),
+                                icon: favorite ? Icons.push_pin : Icons.delete_sweep,
+                                iconColor: favorite
+                                    ? AppColors.primary(context)
+                                    : AppColors.sky(context),
+                                title: favorite ? '★ ${c.title}' : c.title,
+                                subtitle: '${c.description}\n'
+                                    '${c.fileCount} fichiers · ${formatBytes(c.bytes)}'
+                                    '${c.samples.isEmpty ? '' : ' · ex. ${c.samples.first}'}',
+                                action: SizedBox(
+                                  width: 48,
+                                  height: 48,
+                                  child: IconButton(
+                                    tooltip: favorite
+                                        ? 'Retirer des favoris de nettoyage'
+                                        : 'Épingler dans les favoris de nettoyage',
+                                    icon: Icon(
+                                      favorite ? Icons.star : Icons.star_border,
+                                      color: favorite
+                                          ? Colors.amber
+                                          : AppColors.muted(context),
+                                    ),
+                                    onPressed: () => _toggleFavorite(c.id),
+                                  ),
+                                ),
+                              );
+                            },
                           ),
                           const SizedBox(height: 10),
                           Row(
                             children: [
                               Expanded(
                                 child: AccessibleButton(
-                                  label: 'ANALYSER',
+                                  label: 'ANALYSE COMPLÈTE',
                                   icon: Icons.refresh,
                                   filled: false,
-                                  tooltip: 'Relancer l’analyse des fichiers',
+                                  tooltip: 'Relancer l’analyse de toutes les catégories',
                                   onPressed: _scanning ? null : _prepare,
                                 ),
                               ),
@@ -1068,21 +1245,65 @@ class StorageScreen extends StatefulWidget {
 class _StorageScreenState extends State<StorageScreen> {
   DeviceStats _stats = const DeviceStats();
   List<CleanCategory> _categories = [];
+  List<Map<String, dynamic>> _largeFiles = [];
+  bool _largeBusy = false;
+  String _largeMessage = '';
+  Timer? _timer;
 
   @override
   void initState() {
     super.initState();
     _load();
+    // Seules les mesures légères sont interrogées chaque seconde : les scans
+    // de fichiers restent manuels, sur executor natif, avec limite et annulation.
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) => _refreshStats());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refreshStats() async {
+    if (!mounted) return;
+    final stats = await StatsService.getStats();
+    if (!mounted) return;
+    setState(() => _stats = stats);
   }
 
   Future<void> _load() async {
-    final s = await StatsService.getStats();
-    final list = await StatsService.scanCleanables();
+    final results = await Future.wait([
+      StatsService.getStats(),
+      StatsService.scanCleanables(),
+    ]);
     if (!mounted) return;
     setState(() {
-      _stats = s;
-      _categories = list;
+      _stats = results[0] as DeviceStats;
+      _categories = results[1] as List<CleanCategory>;
     });
+    SoundFeedback.scanCompleted();
+  }
+
+  Future<void> _scanLargeFiles() async {
+    if (_largeBusy) return;
+    setState(() {
+      _largeBusy = true;
+      _largeMessage = 'Analyse en cours sur le thread natif…';
+      _largeFiles = <Map<String, dynamic>>[];
+    });
+    final result = await StatsService.scanLargeFiles();
+    if (!mounted) return;
+    setState(() {
+      _largeBusy = false;
+      _largeFiles = result.items;
+      _largeMessage = result.error ??
+          (result.items.isEmpty
+              ? 'Aucun gros fichier accessible trouvé.'
+              : '${result.items.length} fichier(s) réellement mesuré(s) · '
+                  '${result.scanned} examiné(s)${result.truncated ? ' · liste limitée' : ''}.');
+    });
+    SoundFeedback.scanCompleted();
   }
 
   @override
@@ -1093,6 +1314,31 @@ class _StorageScreenState extends State<StorageScreen> {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          SectionCard(
+            title: 'Mémoire vive en direct',
+            icon: Icons.memory,
+            child: Column(
+              children: [
+                MetricBar(
+                  label: 'RAM utilisée',
+                  percent: _stats.memoryPercent,
+                  color: AppColors.sky(context),
+                  trailing: '${formatBytes(_stats.usedMemory)} · '
+                      '${_stats.memoryPercent.toStringAsFixed(0)} %',
+                ),
+                MetricBar(
+                  label: 'RAM libre',
+                  percent: 100 - _stats.memoryPercent,
+                  color: AppColors.mint(context),
+                  trailing: formatBytes(_stats.freeMemory),
+                ),
+                _Row(
+                  label: 'Total détecté',
+                  value: formatBytes(_stats.totalMemory),
+                ),
+              ],
+            ),
+          ),
           SectionCard(
             title: tr('Espace interne'),
             icon: Icons.pie_chart,
@@ -1132,6 +1378,45 @@ class _StorageScreenState extends State<StorageScreen> {
                         )
                         .toList(),
                   ),
+          ),
+          SectionCard(
+            title: 'Gros fichiers réels (lecture seule)',
+            icon: Icons.insert_drive_file,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Aucune suppression n’est possible depuis cet écran. '
+                  'Analyse bornée, hors thread UI, avec données réelles.',
+                  style: TextStyle(fontSize: 12),
+                ),
+                const SizedBox(height: 10),
+                AccessibleButton(
+                  label: 'ANALYSER LES GROS FICHIERS',
+                  icon: Icons.search,
+                  filled: false,
+                  tooltip: 'Mesurer les gros fichiers accessibles, sans les modifier',
+                  onPressed: _largeBusy ? null : _scanLargeFiles,
+                  busy: _largeBusy,
+                ),
+                if (_largeMessage.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    _largeMessage,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.muted(context),
+                    ),
+                  ),
+                ],
+                ..._largeFiles.take(20).map(
+                      (item) => _Row(
+                        label: (item['name'] as String?) ?? 'Fichier',
+                        value: formatBytes((item['size'] as num?)?.toInt() ?? 0),
+                      ),
+                    ),
+              ],
+            ),
           ),
           SectionCard(
             title: tr('Informations'),
@@ -1951,6 +2236,78 @@ class _AboutScreenState extends State<AboutScreen> {
                 ),
               ],
             ),
+          ),
+        ),
+        ValueListenableBuilder<bool>(
+          valueListenable: DyslexiaSettings.enabled,
+          builder: (context, enabled, _) => SectionCard(
+            title: tr('Mode dyslexie'),
+            icon: Icons.text_fields,
+            child: AccessibleSwitchTile(
+              value: enabled,
+              onChanged: (v) => DyslexiaSettings.setEnabled(v),
+              title: tr('Espacement et interlignage généreux'),
+              subtitle: 'Contraste doux, police espacée, cibles toujours ≥ 48 dp.',
+              icon: Icons.text_fields,
+            ),
+          ),
+        ),
+        ValueListenableBuilder<bool>(
+          valueListenable: SoundFeedback.enabled,
+          builder: (context, enabled, _) => SectionCard(
+            title: tr('Sons discrets'),
+            icon: Icons.volume_up,
+            child: AccessibleSwitchTile(
+              value: enabled,
+              onChanged: (v) => SoundFeedback.setEnabled(v),
+              title: tr('Sons de fin d’analyse et de mise à jour'),
+              subtitle: 'Sons système courts, désactivables, sans dépendance '
+                  'supplémentaire. Le mode silencieux d’Android est respecté.',
+              icon: Icons.volume_up,
+            ),
+          ),
+        ),
+        SectionCard(
+          title: tr('Transparence et historique local'),
+          icon: Icons.visibility,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  AccessibleButton(
+                    label: 'HISTORIQUE DES PERMISSIONS',
+                    icon: Icons.fact_check,
+                    filled: false,
+                    tooltip: 'Consulter le journal local horodaté des autorisations',
+                    onPressed: () {
+                      HapticSettings.tap();
+                      Navigator.of(context).push<void>(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const PermissionHistoryScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                  AccessibleButton(
+                    label: 'COMPARER LES VERSIONS',
+                    icon: Icons.compare_arrows,
+                    filled: false,
+                    tooltip: 'Notes, tailles et SHA-256 de deux releases réelles',
+                    onPressed: () {
+                      HapticSettings.tap();
+                      Navigator.of(context).push<void>(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const VersionCompareScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
         ValueListenableBuilder<String>(

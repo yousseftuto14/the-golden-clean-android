@@ -10,7 +10,6 @@ import 'widgets.dart';
 const String kHibernationIgnoredKey = 'hibernation_ignored_v1';
 const String kHibernationSelectedKey = 'hibernation_selected_v1';
 const int kHibernationMaxIgnored = 100;
-const int kSafeSelectionLimit = 5;
 const Duration kHibernationRefreshInterval = Duration(seconds: 5);
 
 /// Métadonnées légères : aucune icône, aucun bitmap, aucune donnée inventée.
@@ -60,6 +59,19 @@ class HibernationApp {
       );
 
   bool get selectable => isRunningCandidate && !isProtected && !stopped;
+}
+
+/// « Tout sélectionner » : fonction pure, sans limite arbitraire, qui écarte
+/// strictement les applications protégées et la liste « Ignorer ».
+List<String> selectAllEligible(
+  Iterable<HibernationApp> apps,
+  Iterable<String> ignored,
+) {
+  final excluded = ignored.toSet();
+  return apps
+      .where((app) => app.selectable && !excluded.contains(app.packageName))
+      .map((app) => app.packageName)
+      .toList();
 }
 
 @immutable
@@ -553,12 +565,19 @@ class _HibernationScreenState extends State<HibernationScreen> {
         : 'Hibernation automatique désactivée.');
   }
 
-  Future<void> _safeSelection() async {
-    final candidates = _apps.where((a) => a.selectable).take(kSafeSelectionLimit);
-    await HibernationSettings.setSelected(candidates.map((a) => a.packageName).toList());
+  /// « Tout sélectionner » : toutes les applications sélectionnables, sans
+  /// limite arbitraire, mais JAMAIS les exclusions strictes (protégées par le
+  /// garde-fou natif) ni la liste « Ignorer » de l'utilisateur.
+  Future<void> _selectAll() async {
+    final candidates = selectAllEligible(_apps, HibernationSettings.ignored.value);
+    await HibernationSettings.setSelected(candidates);
     if (!mounted) return;
-    setState(() => _message = '$kSafeSelectionLimit candidat(s) maximum sélectionné(s) '
-        'parmi les applications réellement observées. Vérifie la liste avant toute action.');
+    setState(() => _message = candidates.isEmpty
+        ? 'Aucune application sélectionnable : toutes sont protégées, '
+            'ignorées ou déjà arrêtées.'
+        : '$candidates application(s) cochée(s). Les exclusions (lanceur, '
+            'clavier, accessibilité, GMS, alarmes, messagerie, cette app) '
+            'restent intactes. Vérifie avant d’hiberner.');
   }
 
   Future<void> _stopSelection() async {
@@ -802,7 +821,8 @@ class _HibernationScreenState extends State<HibernationScreen> {
                 Text(
                   '${selected.length} application(s) sélectionnée(s) sur '
                   '${_apps.length} analysée(s). Aucune case n’est cochée '
-                  'automatiquement au premier scan.',
+                  'automatiquement au premier scan. « Hiberner » ouvre la fiche '
+                  'système de chaque application et vérifie l’arrêt réel.',
                   style: TextStyle(fontSize: 12, color: AppColors.muted(context)),
                 ),
                 const SizedBox(height: 8),
@@ -811,16 +831,16 @@ class _HibernationScreenState extends State<HibernationScreen> {
                   runSpacing: 8,
                   children: [
                     AccessibleButton(
-                      label: 'SÉLECTION SÛRE ($kSafeSelectionLimit MAX)',
-                      icon: Icons.verified_user,
+                      label: 'TOUT SÉLECTIONNER',
+                      icon: Icons.select_all,
                       filled: false,
-                      tooltip: 'Sélectionner au maximum 5 candidats réellement observés',
-                      onPressed: _safeSelection,
+                      tooltip: 'Cocher toutes les applications autorisées, hors exclusions',
+                      onPressed: _selectAll,
                     ),
                     AccessibleButton(
-                      label: 'ARRÊTER LA SÉLECTION',
+                      label: 'HIBERNER LA SÉLECTION',
                       icon: Icons.power_settings_new,
-                      tooltip: 'Arrêt séquentiel vérifié via le service d’accessibilité',
+                      tooltip: 'Forcer l’arrêt séquentiel vérifié via le service d’accessibilité',
                       onPressed: _config.accessibilityGranted && selected.isNotEmpty
                           ? _stopSelection
                           : null,

@@ -117,25 +117,52 @@ class DeviceStats {
   }
 }
 
+/// Processus/application réellement observé. [label] est le libellé lisible
+/// fourni par PackageManager, [packageName] l'identifiant Android et [source]
+/// la provenance honnête de l'observation (activity_manager / usage_stats).
 class ProcessInfo {
   final int pid;
   final String name;
+  final String label;
+  final String packageName;
   final double memoryMb;
   final bool isSystem;
+  final String source;
 
   const ProcessInfo({
     required this.pid,
     required this.name,
     required this.memoryMb,
     required this.isSystem,
+    this.label = '',
+    this.packageName = '',
+    this.source = 'activity_manager',
   });
 
   factory ProcessInfo.fromMap(Map<dynamic, dynamic> m) => ProcessInfo(
         pid: (m['pid'] as num?)?.toInt() ?? 0,
         name: (m['name'] as String?) ?? 'inconnu',
+        label: (m['label'] as String?) ?? '',
+        packageName: (m['packageName'] as String?) ?? '',
         memoryMb: (m['memoryMb'] as num?)?.toDouble() ?? 0.0,
         isSystem: m['isSystem'] as bool? ?? false,
+        source: (m['source'] as String?) ?? 'activity_manager',
       );
+
+  /// Nom affiché : le libellé humain quand Android le fournit, sinon le nom
+  /// de processus système. Ne jamais remplacer une donnée absente par un faux.
+  String get displayName => label.trim().isEmpty ? name : label.trim();
+
+  bool matches(String rawQuery) {
+    final query = rawQuery.trim().toLowerCase();
+    if (query.isEmpty) return true;
+    if (displayName.toLowerCase().contains(query)) return true;
+    if (name.toLowerCase().contains(query)) return true;
+    if (packageName.toLowerCase().contains(query)) return true;
+    if (query.length >= 2 && pid.toString().contains(query)) return true;
+    if (source.toLowerCase().contains(query)) return true;
+    return false;
+  }
 }
 
 class ReleaseInfo {

@@ -95,8 +95,100 @@ class RemovableDeleteResult {
   bool get ok => error == null;
 }
 
+@immutable
+class RemovableCopyResult {
+  final int count;
+  final int bytes;
+  final int failed;
+  final bool cancelled;
+  final String? error;
+
+  const RemovableCopyResult({
+    required this.count,
+    required this.bytes,
+    required this.failed,
+    required this.cancelled,
+    required this.error,
+  });
+
+  bool get ok => error == null && !cancelled;
+}
+
+/// État réel de l'hôte USB/OTG, lu via `UsbManager` côté Android.
+@immutable
+class UsbOtgStatus {
+  final bool supported;
+  final bool connected;
+  final bool massStorage;
+  final int count;
+  final String message;
+
+  const UsbOtgStatus({
+    required this.supported,
+    required this.connected,
+    required this.massStorage,
+    required this.count,
+    required this.message,
+  });
+
+  factory UsbOtgStatus.fromMap(Map<dynamic, dynamic> map) => UsbOtgStatus(
+        supported: map['supported'] == true,
+        connected: map['connected'] == true,
+        massStorage: map['massStorage'] == true,
+        count: (map['count'] as num?)?.toInt() ?? 0,
+        message: (map['message'] as String?) ?? 'État USB inconnu.',
+      );
+}
+
+/// Message honnête, sans jamais prétendre qu'un OTG est présent quand
+/// Android ne le signale pas. Fonction pure, testable sans plugin.
+String usbOtgMessage(UsbOtgStatus status) {
+  if (!status.supported) {
+    return 'Cet appareil n’expose pas l’hôte USB (OTG) : aucun OTG détectable. '
+        'Le dossier amovible reste choisissable manuellement via SAF.';
+  }
+  if (!status.connected || status.count <= 0) {
+    return 'Aucun OTG connecté. Branche un périphérique puis réactualise.';
+  }
+  if (status.massStorage) {
+    return 'OTG détecté : ${status.count} périphérique(s), dont un stockage de '
+        'masse. Choisis le dossier via SAF pour l’analyser ou le nettoyer.';
+  }
+  return '${status.count} périphérique(s) USB connecté(s), aucun classé '
+      'stockage de masse : présence d’un OTG non confirmée.';
+}
+
 class RemovableService {
   RemovableService._();
+
+  /// Lecture seule de l'état USB/OTG via UsbManager. En cas d'erreur, le
+  /// message natif est conservé : aucun « OTG détecté » inventé.
+  static Future<UsbOtgStatus> getUsbOtgStatus() async {
+    try {
+      final map = await kRemovableChannel.invokeMapMethod<dynamic, dynamic>(
+        'getUsbOtgStatus',
+      );
+      if (map == null) {
+        return const UsbOtgStatus(
+          supported: false,
+          connected: false,
+          massStorage: false,
+          count: 0,
+          message: 'État USB indisponible sur cet appareil.',
+        );
+      }
+      return UsbOtgStatus.fromMap(map);
+    } catch (e) {
+      debugPrint('getUsbOtgStatus: $e');
+      return const UsbOtgStatus(
+        supported: false,
+        connected: false,
+        massStorage: false,
+        count: 0,
+        message: 'Détection USB impossible : aucune information fiable.',
+      );
+    }
+  }
 
   /// Renvoie null si l'utilisateur annule le sélecteur système.
   /// Toute erreur est explicite : jamais de faux succès ni de dossier inventé.
@@ -201,6 +293,51 @@ class RemovableService {
       await kRemovableChannel.invokeMethod<bool>('cancelRemovableScan');
     } catch (e) {
       debugPrint('cancelRemovableScan: $e');
+    }
+  }
+
+  /// Copie SAF des documents choisis vers un dossier destination choisi par
+  /// l'utilisateur. La source n'est jamais modifiée. Résumé exact renvoyé.
+  static Future<RemovableCopyResult> copy(List<String> uris) async {
+    try {
+      final map = await kRemovableChannel.invokeMapMethod<dynamic, dynamic>(
+            'copyRemovableDocuments',
+            <String, dynamic>{'uris': uris},
+          ) ??
+          <dynamic, dynamic>{};
+      return RemovableCopyResult(
+        count: (map['count'] as num?)?.toInt() ?? 0,
+        bytes: (map['bytes'] as num?)?.toInt() ?? 0,
+        failed: (map['failed'] as num?)?.toInt() ?? 0,
+        cancelled: map['cancelled'] == true,
+        error: map['error'] as String?,
+      );
+    } on PlatformException catch (e) {
+      if (e.code == 'CANCELLED') {
+        return const RemovableCopyResult(
+          count: 0,
+          bytes: 0,
+          failed: 0,
+          cancelled: true,
+          error: null,
+        );
+      }
+      return RemovableCopyResult(
+        count: 0,
+        bytes: 0,
+        failed: uris.length,
+        cancelled: false,
+        error: e.message ?? 'Copie SAF impossible.',
+      );
+    } catch (e) {
+      debugPrint('copyRemovableDocuments: $e');
+      return RemovableCopyResult(
+        count: 0,
+        bytes: 0,
+        failed: uris.length,
+        cancelled: false,
+        error: 'Copie SAF impossible : $e',
+      );
     }
   }
 

@@ -41,14 +41,14 @@ void main() {
     required int size,
   }) {
     return jsonEncode(<String, dynamic>{
-      'tag_name': 'v3.16.0',
+      'tag_name': 'v3.17.0',
       'draft': false,
       'prerelease': prerelease,
       'body': 'Release stable',
-      'html_url': 'https://github.com/yousseftuto14/the-golden-clean-android/releases/tag/v3.16.0',
+      'html_url': 'https://github.com/yousseftuto14/the-golden-clean-android/releases/tag/v3.17.0',
       'assets': <dynamic>[
         <String, dynamic>{
-          'name': 'TheGoldenClean-3.16.0.apk',
+          'name': 'TheGoldenClean-3.17.0.apk',
           'browser_download_url': downloadUrl,
           'digest': 'sha256:$digest',
           'size': size,
@@ -66,9 +66,9 @@ void main() {
     });
     final release = await UpdateService.checkLatest(android: true, client: stable);
     expect(release, isNotNull);
-    expect(release!.version, '3.16.0');
+    expect(release!.version, '3.17.0');
     expect(release.sha256, '00' * 32);
-    expect(release.assetName, 'TheGoldenClean-3.16.0.apk');
+    expect(release.assetName, 'TheGoldenClean-3.17.0.apk');
     stable.close();
 
     final beta = MockClient((request) async {

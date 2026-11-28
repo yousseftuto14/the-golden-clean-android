@@ -85,7 +85,7 @@ Chaque élément livré doit être mesurable réellement et journalisé.
 - `releases/latest` pointe donc toujours sur la version stable courante.
 - Le comparateur de versions (`models.dart` et `updater.py`) reste compatible bêta pour
   l'historique, mais aucune nouvelle bêta ne sera publiée.
-- Version courante : **3.15.0 stable** (identité The Golden Clean, icône dorée, splash
+- Version courante : **3.16.0 stable** (identité The Golden Clean, icône dorée, splash
   screen natif Android + Flutter, thème or/clair premium **et thème sombre doré
   persisté**, notification à deux actions GitHub / Télécharger, APK enregistré dans
   `Téléchargements/The Golden Clean`, dialogue de mise à jour lisible, confirmation
@@ -118,6 +118,22 @@ Chaque élément livré doit être mesurable réellement et journalisé.
       version système), état vide explicite, actions honnêtes.
 - [x] Thème photo local persistant, fond `Image.file` en `Stack` avec voile et
       contraste calculé, quatre thèmes/contraste élevé/RTL/cadrage préservés.
+
+## Phase 11 — v3.16.0 (livrée, stable)
+- [x] Dashboard temps réel : jauges CPU/RAM et courbe à hauteurs fixes, icône
+      batterie `CustomPainter`, version discrète, thèmes/contraste/RTL intacts.
+- [x] Processus : `getProcesses()` fusionne ActivityManager et UsageStatsManager
+      (PACKAGE_USAGE_STATS), libellés PackageManager, recherche nom/package/PID,
+      mémoire absente affichée « RAM — » jamais estimée.
+- [x] Nettoyage : « ANALYSE COMPLÈTE », favoris épinglés persistés, résumé exact.
+- [x] Stockage : RAM en direct par polling léger, catégories réelles et gros
+      fichiers mesurés en lecture seule.
+- [x] Outils : LAN masqué derrière « Avancé », OTG détecté via UsbManager,
+      copie SAF après confirmation et résumé exact.
+- [x] Hibernation : sélection illimitée des candidats, « TOUT SÉLECTIONNER »,
+      exclusions statiques/dynamiques vérifiées aussi côté natif.
+- [x] Historique des permissions, mode dyslexie, comparateur de versions et sons
+      système désactivables, tous locaux et sans télémétrie.
 
 ## Phase 8 — Finition v3.7.0 (livrée)
 - [x] Thème sombre doré sélectionnable dans À propos, persisté via `shared_preferences`

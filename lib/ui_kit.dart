@@ -202,6 +202,9 @@ class AccessibleCheckboxTile extends StatelessWidget {
   final IconData icon;
   final Color? iconColor;
 
+  /// Action secondaire optionnelle (ex. épingler en favori), cible 48 dp.
+  final Widget? action;
+
   const AccessibleCheckboxTile({
     super.key,
     required this.value,
@@ -210,6 +213,7 @@ class AccessibleCheckboxTile extends StatelessWidget {
     required this.subtitle,
     required this.icon,
     this.iconColor,
+    this.action,
   });
 
   @override
@@ -232,7 +236,15 @@ class AccessibleCheckboxTile extends StatelessWidget {
           side: AppColors.highContrast(context)
               ? const BorderSide(color: Colors.white, width: 2.5)
               : null,
-          secondary: Icon(icon, color: iconTint, size: 24),
+          secondary: action == null
+              ? Icon(icon, color: iconTint, size: 24)
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(icon, color: iconTint, size: 24),
+                    action!,
+                  ],
+                ),
           title: Text(
             title,
             style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),

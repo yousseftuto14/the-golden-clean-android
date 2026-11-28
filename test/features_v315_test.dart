@@ -9,9 +9,9 @@ import 'package:youssef_tuto14/version_history.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  group('version 3.15.0 et signature GPG', () {
+  group('version courante et signature GPG', () {
     test('valeurs réelles fournies, aucune chaîne « non configurée »', () {
-      expect(AppConfig.version, '3.15.0');
+      expect(AppConfig.version, '3.16.0');
       expect(
         AppConfig.gpgFingerprint,
         'DE5E0B8823480D26ED4573B877432C7527C78345',

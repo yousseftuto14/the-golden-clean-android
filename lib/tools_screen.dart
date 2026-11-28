@@ -10,8 +10,10 @@ import 'hibernation.dart';
 import 'i18n.dart';
 import 'lan_sync.dart';
 import 'models.dart';
+import 'permission_history.dart';
 import 'removable.dart';
 import 'services.dart';
+import 'sound_feedback.dart';
 import 'trash.dart';
 import 'tree_browser_screen.dart';
 import 'ui_kit.dart';
@@ -67,6 +69,14 @@ class _ToolsScreenState extends State<ToolsScreen> {
   bool _removableCancel = false;
   String _removableProgress = '';
   String _removableMessage = '';
+  bool _showAdvanced = false;
+  UsbOtgStatus _otg = const UsbOtgStatus(
+    supported: false,
+    connected: false,
+    massStorage: false,
+    count: 0,
+    message: 'État USB en cours de lecture…',
+  );
   final TextEditingController _portController = TextEditingController();
   final TextEditingController _peerIpController = TextEditingController();
   final TextEditingController _peerTokenController = TextEditingController();
@@ -84,6 +94,13 @@ class _ToolsScreenState extends State<ToolsScreen> {
     _checkStorageAccess();
     _loadLists();
     _initLan();
+    _checkOtg();
+  }
+
+  Future<void> _checkOtg() async {
+    final status = await RemovableService.getUsbOtgStatus();
+    if (!mounted) return;
+    setState(() => _otg = status);
   }
 
   @override
@@ -854,6 +871,70 @@ class _ToolsScreenState extends State<ToolsScreen> {
     });
   }
 
+  /// Transfert SAF : le dossier de destination est choisi par l'utilisateur,
+  /// jamais deviné. Résumé exact avant confirmation, aucun fichier source modifié.
+  Future<void> _transferRemovableSelected() async {
+    if (_removableSelected.isEmpty || _removableBusy) return;
+    final chosen = _removableItems
+        .where((item) => _removableSelected.contains(item.uri))
+        .toList();
+    final bytes = chosen.fold<int>(0, (sum, item) => sum + item.size);
+    HapticSettings.light();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('Confirmer le transfert'),
+        content: Text(
+          '$chosen fichier(s) · ${formatBytes(bytes)} vont être copiés.\n\n'
+          'Tu choisiras le dossier de destination dans le sélecteur Android. '
+          'Les fichiers sources ne sont ni déplacés ni supprimés.',
+          style: const TextStyle(fontSize: 13),
+        ),
+        actionsPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        actions: [
+          AccessibleButton(
+            label: 'ANNULER',
+            icon: Icons.close,
+            filled: false,
+            onPressed: () => Navigator.pop(ctx, false),
+          ),
+          const SizedBox(width: 12),
+          AccessibleButton(
+            label: 'COPIER',
+            icon: Icons.copy,
+            onPressed: () => Navigator.pop(ctx, true),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _removableBusy = true;
+      _removableMessage = 'Transfert SAF en cours…';
+    });
+    final result = await RemovableService.copy(chosen.map((e) => e.uri).toList());
+    if (!mounted) return;
+    setState(() {
+      _removableBusy = false;
+      if (result.cancelled) {
+        _removableMessage = 'Transfert annulé : aucun fichier copié.';
+      } else if (!result.ok) {
+        _removableMessage = result.error ?? 'Transfert impossible.';
+      } else {
+        _removableMessage = '${result.count} fichier(s) copié(s) · '
+            '${formatBytes(result.bytes)} transférés'
+            '${result.failed > 0 ? ' · ${result.failed} échec(s)' : ''}.';
+      }
+    });
+    SoundFeedback.scanCompleted();
+    await PermissionHistory.record(
+      'SAF (fichiers amovibles)',
+      result.ok ? 'copie terminée' : 'copie non terminée',
+      detail: '${result.count} fichier(s), ${result.bytes} octets',
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListView(
@@ -1381,6 +1462,20 @@ class _ToolsScreenState extends State<ToolsScreen> {
           ),
         ),
         SectionCard(
+          title: 'Avancé',
+          icon: Icons.tune,
+          child: AccessibleButton(
+            label: _showAdvanced
+                ? 'MASQUER LES OUTILS AVANCÉS'
+                : 'AFFICHER LES OUTILS AVANCÉS',
+            icon: _showAdvanced ? Icons.expand_less : Icons.expand_more,
+            filled: false,
+            tooltip: 'La synchronisation LAN n’est plus affichée dans la liste principale',
+            onPressed: () => setState(() => _showAdvanced = !_showAdvanced),
+          ),
+        ),
+        if (_showAdvanced)
+          SectionCard(
           title: 'Synchronisation locale (LAN)',
           icon: Icons.sync,
           child: Column(
@@ -1598,11 +1693,33 @@ class _ToolsScreenState extends State<ToolsScreen> {
           ),
         ),
         SectionCard(
-          title: tr('Analyse USB / amovible (SAF)'),
+          title: tr('Analyse USB / OTG / amovible (SAF)'),
           icon: Icons.usb,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              Semantics(
+                label: usbOtgMessage(_otg),
+                child: Text(
+                  usbOtgMessage(_otg),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: _otg.massStorage
+                        ? AppColors.mint(context)
+                        : AppColors.muted(context),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              AccessibleButton(
+                label: 'RÉACTUALISER L’ÉTAT OTG',
+                icon: Icons.refresh,
+                filled: false,
+                tooltip: 'Relire l’état USB via UsbManager',
+                onPressed: _checkOtg,
+              ),
+              const SizedBox(height: 12),
               Text(
                 tr('Android n’autorise pas l’énumération silencieuse des clés USB. '
                     'Choisis toi-même un dossier amovible (SD, USB) via le '
@@ -1639,6 +1756,15 @@ class _ToolsScreenState extends State<ToolsScreen> {
                     filled: false,
                     tooltip: tr('Arrêter l’analyse en cours'),
                     onPressed: _removableBusy ? _cancelRemovable : null,
+                  ),
+                  AccessibleButton(
+                    label: tr('TRANSFÉRER LA SÉLECTION'),
+                    icon: Icons.copy,
+                    filled: false,
+                    tooltip: tr('Copier via SAF après résumé exact et confirmation'),
+                    onPressed: _removableBusy || _removableSelected.isEmpty
+                        ? null
+                        : _transferRemovableSelected,
                   ),
                   AccessibleButton(
                     label: tr('SUPPRIMER LA SÉLECTION'),

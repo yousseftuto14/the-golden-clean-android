@@ -248,9 +248,35 @@ class HibernationPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 ),
             )
         }
+        // Double garde-fou côté natif : même si une sélection corrompue ou
+        // obsolète arrive du Dart, rien n'est tenté sur une application
+        // protégée, ignorée ou déjà arrêtée.
+        val prefs = context.getSharedPreferences(
+            GoldenCleanAccessibilityService.PREFS,
+            Context.MODE_PRIVATE,
+        )
+        val ignored = prefs.getStringSet(
+            GoldenCleanAccessibilityService.KEY_IGNORED,
+            emptySet(),
+        ) ?: emptySet()
+        val targets = packages.distinct().filter { pkg ->
+            pkg.isNotBlank() &&
+                !ignored.contains(pkg) &&
+                !AppSafety.isProtected(context, pkg) &&
+                !AppSafety.isAlreadyStopped(context, pkg)
+        }
+        if (targets.isEmpty()) {
+            return listOf(
+                mapOf(
+                    "packageName" to "",
+                    "status" to "ignoré",
+                    "message" to "Aucune application éligible : exclusions et liste Ignorer appliquées.",
+                ),
+            )
+        }
         val latch = CountDownLatch(1)
         var results: List<Map<String, Any?>> = emptyList()
-        GoldenCleanAccessibilityService.forceStop(packages) { value ->
+        GoldenCleanAccessibilityService.forceStop(targets) { value ->
             results = value
             latch.countDown()
         }

@@ -113,6 +113,10 @@ class StatsService {
     }
   }
 
+  /// Liste réelle des observations Android (processus propre + applications
+  /// récentes si PACKAGE_USAGE_STATS est accordé). En cas d'erreur native, on
+  /// renvoie une liste vide ET un état séparé : l'UI affiche alors un message
+  /// explicite, jamais une liste inventée.
   static Future<List<ProcessInfo>> getProcesses() async {
     try {
       final list = await _channel.invokeListMethod<dynamic>('getProcesses') ?? [];
@@ -123,6 +127,19 @@ class StatsService {
     } catch (e) {
       debugPrint('getProcesses: $e');
       return <ProcessInfo>[];
+    }
+  }
+
+  /// État réel de PACKAGE_USAGE_STATS, lu via AppOpsManager côté Android.
+  static Future<bool> hasUsageStatsAccess() async {
+    try {
+      final map = stringMap(
+        await _channel.invokeMapMethod<dynamic, dynamic>('getUsageStatsState'),
+      );
+      return map['granted'] == true;
+    } catch (e) {
+      debugPrint('hasUsageStatsAccess: $e');
+      return false;
     }
   }
 

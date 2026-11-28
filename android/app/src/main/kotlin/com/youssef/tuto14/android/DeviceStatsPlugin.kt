@@ -1,14 +1,18 @@
 package com.youssef.tuto14.android
 
 import android.app.ActivityManager
+import android.app.AppOpsManager
 import android.app.DownloadManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.usage.UsageStats
+import android.app.usage.UsageStatsManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.TrafficStats
 import android.net.Uri
@@ -167,7 +171,10 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "getStats" -> result.success(getStats())
-            "getProcesses" -> result.success(getProcesses())
+            "getProcesses" -> safeCall(result, "getProcesses") { getProcesses() }
+            "getUsageStatsState" -> safeCall(result, "getUsageStatsState") {
+                mapOf("granted" to hasUsageStatsAccess())
+            }
             "cleanCaches" -> result.success(cleanFiles(listOf("app_cache")).freed)
             "scanCleanables" -> result.success(scanCleanables())
             "cleanSelected" -> {
@@ -330,24 +337,133 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         }
     }
 
-    private fun getProcesses(): List<Map<String, Any>> {
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-        val running = am.runningAppProcesses ?: return emptyList()
-        val result = mutableListOf<Map<String, Any>>()
-        for (process in running) {
-            val infos = am.getProcessMemoryInfo(intArrayOf(process.pid))
-            val pssKb = infos?.firstOrNull()?.totalPss ?: 0
-            val name = process.processName ?: "inconnu"
-            result.add(
-                mapOf(
-                    "pid" to process.pid,
-                    "name" to name,
-                    "memoryMb" to pssKb / 1024.0,
-                    "isSystem" to (name.startsWith("android.") || name.startsWith("com.android.")),
-                )
+    /** Vrai seulement si l'utilisateur a activé l'accès aux usages dans Android. */
+    private fun hasUsageStatsAccess(): Boolean = try {
+        val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            appOps.unsafeCheckOpNoThrow(
+                AppOpsManager.OPSTR_GET_USAGE_STATS,
+                android.os.Process.myUid(),
+                context.packageName,
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            appOps.checkOpNoThrow(
+                AppOpsManager.OPSTR_GET_USAGE_STATS,
+                android.os.Process.myUid(),
+                context.packageName,
             )
         }
-        return result.sortedByDescending { it["memoryMb"] as Double }.take(40)
+        mode == AppOpsManager.MODE_ALLOWED
+    } catch (e: Exception) {
+        android.util.Log.d("DeviceStatsPlugin", "UsageStats inaccessible: ${e.message}")
+        false
+    }
+
+    private fun labelFor(pkg: String): String = try {
+        val info = context.packageManager.getApplicationInfo(pkg, 0)
+        context.packageManager.getApplicationLabel(info).toString()
+    } catch (e: Exception) {
+        pkg
+    }
+
+    private fun isSystemPackage(rawName: String, pkg: String): Boolean {
+        if (rawName.startsWith("android.") || rawName.startsWith("com.android.")) return true
+        return try {
+            val info = context.packageManager.getApplicationInfo(pkg, 0)
+            (info.flags and
+                (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Liste honnête des observations disponibles SANS root :
+     *  - ActivityManager ne renvoie plus que notre propre processus depuis Android 5 ;
+     *    son PSS est mesuré réellement ;
+     *  - UsageStatsManager (si l'utilisateur l'a activé) fournit les applications
+     *    récemment utilisées, avec libellé PackageManager ; leur PSS n'est PAS
+     *    lisible sans root, donc .0 signifie « non mesurable », jamais une estimation.
+     * Aucune icône n'est envoyée dans le MethodChannel.
+     */
+    private fun getProcesses(): List<Map<String, Any>> {
+        val result = LinkedHashMap<String, Map<String, Any>>()
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+
+        val running = try {
+            am.runningAppProcesses
+        } catch (e: Exception) {
+            null
+        }
+        running?.forEach { process ->
+            val pssKb = try {
+                am.getProcessMemoryInfo(intArrayOf(process.pid))
+                    .firstOrNull()?.totalPss ?: 0
+            } catch (e: Exception) {
+                0
+            }
+            val rawName = process.processName ?: "inconnu"
+            val pkg = if (rawName == context.packageName) {
+                context.packageName
+            } else {
+                rawName.substringBefore(":")
+            }
+            result["pid:${process.pid}:$rawName"] = mapOf(
+                "pid" to process.pid,
+                "name" to rawName,
+                "label" to labelFor(pkg),
+                "packageName" to pkg,
+                "memoryMb" to pssKb / 1024.0,
+                "isSystem" to isSystemPackage(rawName, pkg),
+                "source" to "activity_manager",
+            )
+        }
+
+        if (hasUsageStatsAccess()) {
+            val usageManager =
+                context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
+            val now = System.currentTimeMillis()
+            val recent = try {
+                usageManager?.queryUsageStats(
+                    UsageStatsManager.INTERVAL_BEST,
+                    now - RECENT_WINDOW_MS,
+                    now,
+                )
+            } catch (e: Exception) {
+                null
+            }
+            val latest = LinkedHashMap<String, UsageStats>()
+            recent?.forEach { stat ->
+                val pkg = stat.packageName ?: return@forEach
+                if (pkg == context.packageName) return@forEach
+                val previous = latest[pkg]
+                if (previous == null || stat.lastTimeUsed > previous.lastTimeUsed) {
+                    latest[pkg] = stat
+                }
+            }
+            latest.values
+                .sortedByDescending { it.lastTimeUsed }
+                .take(MAX_RECENT_APPS)
+                .forEach { stat ->
+                    val pkg = stat.packageName
+                    val key = "usage:$pkg"
+                    if (result.containsKey(key)) return@forEach
+                    result[key] = mapOf(
+                        "pid" to 0,
+                        "name" to pkg,
+                        "label" to labelFor(pkg),
+                        "packageName" to pkg,
+                        "memoryMb" to 0.0,
+                        "isSystem" to isSystemPackage(pkg, pkg),
+                        "source" to "usage_stats",
+                    )
+                }
+        }
+
+        return result.values
+            .sortedByDescending { it["memoryMb"] as Double }
+            .take(MAX_VISIBLE_PROCESSES)
     }
 
     private fun hasStorageAccess(): Boolean {
@@ -1347,5 +1463,10 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         private const val MAX_DUPLICATE_GROUPS = 40
         private const val MAX_LARGE_FILES = 60
         private const val MAX_PATHS_PER_GROUP = 12
+
+        // Observations processus : fenêtre bornée et charge utile limitée.
+        private const val RECENT_WINDOW_MS = 12L * 60 * 60 * 1000
+        private const val MAX_RECENT_APPS = 80
+        private const val MAX_VISIBLE_PROCESSES = 120
     }
 }

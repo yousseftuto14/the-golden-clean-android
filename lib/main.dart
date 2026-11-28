@@ -5,15 +5,19 @@ import 'package:flutter/services.dart';
 import 'clean_history.dart';
 import 'config.dart';
 import 'dashboard_order.dart';
+import 'dyslexia.dart';
 import 'error_boundary.dart';
+import 'favorites.dart';
 import 'global_search.dart';
 import 'hibernation.dart';
 import 'i18n.dart';
+import 'permission_history.dart';
 import 'photo_background.dart';
 import 'screens.dart';
 import 'services.dart';
 import 'session_timer.dart';
 import 'settings_history.dart';
+import 'sound_feedback.dart';
 import 'splash_screen.dart';
 import 'state.dart';
 import 'theme.dart';
@@ -37,6 +41,10 @@ Future<void> main() async {
   await DashboardOrderSettings.load();
   await SessionTimerService.load();
   await PhotoBackgroundSettings.load();
+  await CleaningFavorites.load();
+  await PermissionHistory.load();
+  await DyslexiaSettings.load();
+  await SoundFeedback.load();
   await cleanHistory.load();
   await settingsHistory.load();
   // Aucune erreur de build ne doit laisser un écran blanc : la vue de secours
@@ -68,46 +76,55 @@ class TheGoldenCleanApp extends StatelessWidget {
               valueListenable: TextScaleSettings.scale,
               builder: (context, scale, _) => ValueListenableBuilder<String>(
                 valueListenable: LanguageSettings.code,
-                builder: (context, language, _) {
-                  // Les quatre thèmes restent intacts ; le contraste élevé et
-                  // le mode faible encre ne surchargent que la couche visuelle.
-                  final baseDark = mode == ThemeSettings.modeCustom
-                      ? buildCustomTheme()
-                      : (mode == ThemeSettings.modeNightBlue
-                          ? buildNightTheme()
-                          : buildDarkTheme());
-                  return MaterialApp(
-                    debugShowCheckedModeBanner: false,
-                    title: AppConfig.appName,
-                    theme: applyHighContrast(
-                      applyLowInk(buildLightTheme(), lowInk),
-                      highContrast,
-                    ),
-                    darkTheme: applyHighContrast(
-                      applyLowInk(baseDark, lowInk),
-                      highContrast,
-                    ),
-                    themeMode: mode == ThemeSettings.modeLight
-                        ? ThemeMode.light
-                        : ThemeMode.dark,
-                    // RTL complet quand l'arabe est choisi. Aucun identifiant
-                    // technique ni canal n'est modifié par ce réglage.
-                    builder: (context, child) => Directionality(
-                      textDirection: language == LanguageSettings.arabic
-                          ? TextDirection.rtl
-                          : TextDirection.ltr,
-                      child: MediaQuery(
-                        data: MediaQuery.of(context).copyWith(
-                          textScaler: TextScaler.linear(scale),
+                builder: (context, language, _) => ValueListenableBuilder<bool>(
+                  valueListenable: DyslexiaSettings.enabled,
+                  builder: (context, dyslexia, _) {
+                    // Les quatre thèmes restent intacts ; le contraste élevé et
+                    // le mode faible encre ne surchargent que la couche visuelle.
+                    final baseDark = mode == ThemeSettings.modeCustom
+                        ? buildCustomTheme()
+                        : (mode == ThemeSettings.modeNightBlue
+                            ? buildNightTheme()
+                            : buildDarkTheme());
+                    return MaterialApp(
+                      debugShowCheckedModeBanner: false,
+                      title: AppConfig.appName,
+                      theme: DyslexiaSettings.apply(
+                        applyHighContrast(
+                          applyLowInk(buildLightTheme(), lowInk),
+                          highContrast,
                         ),
-                        child: PhotoBackgroundLayer(
-                          child: child ?? const SizedBox.shrink(),
+                        dyslexia,
+                      ),
+                      darkTheme: DyslexiaSettings.apply(
+                        applyHighContrast(
+                          applyLowInk(baseDark, lowInk),
+                          highContrast,
+                        ),
+                        dyslexia,
+                      ),
+                      themeMode: mode == ThemeSettings.modeLight
+                          ? ThemeMode.light
+                          : ThemeMode.dark,
+                      // RTL complet quand l'arabe est choisi. Aucun identifiant
+                      // technique ni canal n'est modifié par ce réglage.
+                      builder: (context, child) => Directionality(
+                        textDirection: language == LanguageSettings.arabic
+                            ? TextDirection.rtl
+                            : TextDirection.ltr,
+                        child: MediaQuery(
+                          data: MediaQuery.of(context).copyWith(
+                            textScaler: TextScaler.linear(scale),
+                          ),
+                          child: PhotoBackgroundLayer(
+                            child: child ?? const SizedBox.shrink(),
+                          ),
                         ),
                       ),
-                    ),
-                    home: const GoldenSplashScreen(child: MainShell()),
-                  );
-                },
+                      home: const GoldenSplashScreen(child: MainShell()),
+                    );
+                  },
+                ),
               ),
             ),
           ),
@@ -240,6 +257,7 @@ class _MainShellState extends State<MainShell> {
 
       updateStatusNotifier.value =
           'Version ${release.version} trouvée · choix du téléchargement…';
+      SoundFeedback.updateReady();
       // Notification avec deux actions directes : GitHub ou téléchargement.
       await StatsService.showNotification(
         'Mise à jour disponible',
