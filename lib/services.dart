@@ -46,6 +46,75 @@ class StatsService {
     }
   }
 
+  static Future<bool> hasStorageAccess() async {
+    try {
+      return await _channel.invokeMethod<bool>('hasStorageAccess') ?? false;
+    } catch (e) {
+      debugPrint('hasStorageAccess: $e');
+      return false;
+    }
+  }
+
+  static Future<void> requestStorageAccess() async {
+    try {
+      await _channel.invokeMethod<void>('requestStorageAccess');
+    } catch (e) {
+      debugPrint('requestStorageAccess: $e');
+    }
+  }
+
+  static Future<List<CleanCategory>> scanCleanables() async {
+    try {
+      final list = await _channel.invokeListMethod<dynamic>('scanCleanables') ?? [];
+      return list
+          .whereType<Map<dynamic, dynamic>>()
+          .map(CleanCategory.fromMap)
+          .toList();
+    } catch (e) {
+      debugPrint('scanCleanables: $e');
+      return <CleanCategory>[];
+    }
+  }
+
+  static Future<CleanResult> cleanSelected(List<String> ids) async {
+    try {
+      final map = await _channel.invokeMapMethod<dynamic, dynamic>(
+        'cleanSelected',
+        {'ids': ids},
+      );
+      return CleanResult.fromMap(map ?? <dynamic, dynamic>{});
+    } catch (e) {
+      debugPrint('cleanSelected: $e');
+      return const CleanResult(freedBytes: 0, deletedFiles: 0, entries: []);
+    }
+  }
+
+  static Future<List<CleanLogEntry>> getCleanLog() async {
+    try {
+      final list = await _channel.invokeListMethod<dynamic>('getCleanLog') ?? [];
+      return list
+          .whereType<Map<dynamic, dynamic>>()
+          .map(CleanLogEntry.fromMap)
+          .toList();
+    } catch (e) {
+      debugPrint('getCleanLog: $e');
+      return <CleanLogEntry>[];
+    }
+  }
+
+  static Future<bool> showNotification(String title, String body) async {
+    try {
+      return await _channel.invokeMethod<bool>('showNotification', {
+            'title': title,
+            'body': body,
+          }) ??
+          false;
+    } catch (e) {
+      debugPrint('showNotification: $e');
+      return false;
+    }
+  }
+
   static Future<Map<String, dynamic>> getAppInfo() async {
     try {
       final map = await _channel.invokeMapMethod<String, dynamic>('getAppInfo');

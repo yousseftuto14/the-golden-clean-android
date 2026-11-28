@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -28,7 +26,6 @@ class YoussefTuto14App extends StatelessWidget {
           primary: kPrimary,
           secondary: kSky,
           surface: Colors.white,
-          background: kBackground,
         ),
         scaffoldBackgroundColor: kBackground,
         appBarTheme: const AppBarTheme(
@@ -64,23 +61,44 @@ class _MainShellState extends State<MainShell> {
     ProcessesScreen(),
     CleaningScreen(),
     StorageScreen(),
+    LogScreen(),
     AboutScreen(),
   ];
 
   @override
   void initState() {
     super.initState();
-    _checkOnStartup();
+    _autoUpdate();
   }
 
-  Future<void> _checkOnStartup() async {
+  Future<void> _autoUpdate() async {
+    updateStatusNotifier.value = 'Recherche de mise à jour…';
     final release = await UpdateService.checkLatest(
       android: defaultTargetPlatform == TargetPlatform.android,
     );
-    if (release == null || !mounted) return;
-    await Future<void>.delayed(const Duration(seconds: 2));
-    if (!mounted) return;
-    await showUpdateDialog(context, release);
+    if (release == null) {
+      updateStatusNotifier.value =
+          'Application à jour (v${AppConfig.version}) · vérification auto activée';
+      return;
+    }
+
+    updateStatusNotifier.value =
+        'Version ${release.version} trouvée · téléchargement automatique…';
+    try {
+      final path = await UpdateService.download(release);
+      updateStatusNotifier.value =
+          'Version ${release.version} vérifiée (SHA-256 OK) · ouverture de l’installateur…';
+      await StatsService.showNotification(
+        'Mise à jour Youssef Tuto14',
+        'Version ${release.version} prête. Confirme l’installation sur Android.',
+      );
+      final ok = await StatsService.installApk(path);
+      updateStatusNotifier.value = ok
+          ? 'Installateur ouvert · confirme sur ton téléphone'
+          : 'APK vérifié dans $path · ouvre-le pour installer';
+    } catch (e) {
+      updateStatusNotifier.value = 'Mise à jour impossible : $e';
+    }
   }
 
   @override
@@ -90,9 +108,9 @@ class _MainShellState extends State<MainShell> {
         title: const Text(AppConfig.appName),
         actions: [
           IconButton(
-            tooltip: 'Mises à jour',
-            onPressed: () => setState(() => _index = 4),
-            icon: const Icon(Icons.system_update),
+            tooltip: 'À propos',
+            onPressed: () => setState(() => _index = 5),
+            icon: const Icon(Icons.info),
           ),
         ],
       ),
@@ -103,7 +121,7 @@ class _MainShellState extends State<MainShell> {
         items: const [
           BottomNavigationBarItem(
             icon: Icon(Icons.dashboard),
-            label: 'Tableau de bord',
+            label: 'Accueil',
           ),
           BottomNavigationBarItem(
             icon: Icon(Icons.memory),
@@ -116,6 +134,10 @@ class _MainShellState extends State<MainShell> {
           BottomNavigationBarItem(
             icon: Icon(Icons.storage),
             label: 'Stockage',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.article),
+            label: 'Journal',
           ),
           BottomNavigationBarItem(
             icon: Icon(Icons.info),

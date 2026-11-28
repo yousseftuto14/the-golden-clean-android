@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'config.dart';
@@ -8,95 +7,9 @@ import 'models.dart';
 import 'services.dart';
 import 'widgets.dart';
 
-Future<void> showUpdateDialog(BuildContext context, ReleaseInfo release) async {
-  final confirmed = await showDialog<bool>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      title: Row(
-        children: [
-          const Icon(Icons.system_update, color: kPrimary),
-          const SizedBox(width: 10),
-          Text('Version ${release.version} disponible'),
-        ],
-      ),
-      content: SingleChildScrollView(
-        child: Text(
-          release.notes.isEmpty ? 'Nouvelle version disponible.' : release.notes,
-          style: const TextStyle(fontSize: 13),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(ctx, false),
-          child: const Text('Plus tard'),
-        ),
-        ElevatedButton(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: kPrimary,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
-          onPressed: () => Navigator.pop(ctx, true),
-          child: const Text('Mettre à jour'),
-        ),
-      ],
-    ),
-  );
-  if (confirmed != true || !context.mounted) return;
-
-  String status = 'Téléchargement en cours…';
-  showDialog(
-    context: context,
-    barrierDismissible: false,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setState) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('Mise à jour'),
-        content: Text(status),
-      ),
-    ),
-  );
-  try {
-    final path = await UpdateService.download(release);
-    if (!context.mounted) return;
-    Navigator.pop(context);
-    final isAndroid = defaultTargetPlatform == TargetPlatform.android;
-    if (isAndroid) {
-      final ok = await StatsService.installApk(path);
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              ok
-                  ? 'Installation lancée. Confirme sur ton téléphone.'
-                  : 'Téléchargé dans $path. Ouvre le fichier pour installer.',
-            ),
-          ),
-        );
-      }
-    } else {
-      ProcessResult.open(path);
-    }
-  } catch (e) {
-    if (context.mounted) {
-      Navigator.pop(context);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Mise à jour refusée : $e')),
-      );
-    }
-  }
-}
-
-/// Petit helper pour ouvrir un fichier sur desktop sans dépendance supplémentaire.
-class ProcessResult {
-  static void open(String path) {
-    // Sur Windows, l'installateur est géré par l'application PC (Python/EXE).
-    // Ici on affiche simplement le chemin dans les logs de debug.
-    debugPrint('Update téléchargé : $path');
-  }
-}
+/// Statut global des mises à jour, écrit par [MainShell] et affiché partout.
+final ValueNotifier<String> updateStatusNotifier =
+    ValueNotifier<String>('Recherche de mise à jour…');
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -141,7 +54,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          _BrandHeader(stats: _stats),
+          const _BrandHeader(),
+          ValueListenableBuilder<String>(
+            valueListenable: updateStatusNotifier,
+            builder: (context, status, _) => SectionCard(
+              title: 'Mise à jour automatique',
+              icon: Icons.system_update,
+              child: Row(
+                children: [
+                  const Icon(Icons.check_circle, color: kMint, size: 18),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(status, style: const TextStyle(fontSize: 13)),
+                  ),
+                ],
+              ),
+            ),
+          ),
           SectionCard(
             title: 'Performance en direct',
             icon: Icons.speed,
@@ -216,7 +145,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ? usedStorage * 100 / _stats.totalStorage
                   : 0,
               color: kMint,
-              trailing: '${formatBytes(usedStorage)} / ${formatBytes(_stats.totalStorage)}',
+              trailing:
+                  '${formatBytes(usedStorage)} / ${formatBytes(_stats.totalStorage)}',
             ),
           ),
         ],
@@ -226,8 +156,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 }
 
 class _BrandHeader extends StatelessWidget {
-  final DeviceStats stats;
-  const _BrandHeader({required this.stats});
+  const _BrandHeader();
 
   @override
   Widget build(BuildContext context) {
@@ -242,15 +171,15 @@ class _BrandHeader extends StatelessWidget {
         ),
         borderRadius: BorderRadius.all(Radius.circular(22)),
       ),
-      child: Column(
+      child: const Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             AppConfig.brand,
-            style: const TextStyle(color: Colors.white70, fontSize: 11),
+            style: TextStyle(color: Colors.white70, fontSize: 11),
           ),
-          const SizedBox(height: 4),
-          const Text(
+          SizedBox(height: 4),
+          Text(
             'Youssef Tuto14',
             style: TextStyle(
               color: Colors.white,
@@ -258,10 +187,10 @@ class _BrandHeader extends StatelessWidget {
               fontWeight: FontWeight.w800,
             ),
           ),
-          const SizedBox(height: 8),
+          SizedBox(height: 8),
           Text(
-            'Nettoyage sûr ·Monitoring clair ·Signé Youssef',
-            style: TextStyle(color: Colors.white.withAlpha(220), fontSize: 12),
+            'Nettoyage réel · Mises à jour auto · Signé Youssef',
+            style: TextStyle(color: Colors.white70, fontSize: 12),
           ),
         ],
       ),
@@ -325,40 +254,43 @@ class _ProcessesScreenState extends State<ProcessesScreen> {
               ? const Center(child: CircularProgressIndicator(color: kPrimary))
               : filtered.isEmpty
                   ? const Center(child: Text('Aucun processus visible.'))
-                  : ListView.builder(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                      itemCount: filtered.length,
-                      itemBuilder: (context, index) {
-                        final p = filtered[index];
-                        return Card(
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: ListTile(
-                            leading: CircleAvatar(
-                              backgroundColor: kBackground,
-                              child: Icon(
-                                p.isSystem ? Icons.shield : Icons.apps,
-                                color: p.isSystem ? kSky : kPrimary,
-                                size: 18,
+                  : RefreshIndicator(
+                      onRefresh: _load,
+                      child: ListView.builder(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                        itemCount: filtered.length,
+                        itemBuilder: (context, index) {
+                          final p = filtered[index];
+                          return Card(
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: ListTile(
+                              leading: CircleAvatar(
+                                backgroundColor: kBackground,
+                                child: Icon(
+                                  p.isSystem ? Icons.shield : Icons.apps,
+                                  color: p.isSystem ? kSky : kPrimary,
+                                  size: 18,
+                                ),
+                              ),
+                              title: Text(
+                                p.name,
+                                style: const TextStyle(fontSize: 13),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              subtitle: Text('PID ${p.pid}'),
+                              trailing: Text(
+                                '${p.memoryMb.toStringAsFixed(1)} Mo',
+                                style: const TextStyle(
+                                  color: kPrimary,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
-                            title: Text(
-                              p.name,
-                              style: const TextStyle(fontSize: 13),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            subtitle: Text('PID ${p.pid}'),
-                            trailing: Text(
-                              '${p.memoryMb.toStringAsFixed(1)} Mo',
-                              style: const TextStyle(
-                                color: kPrimary,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        );
-                      },
+                          );
+                        },
+                      ),
                     ),
         ),
       ],
@@ -374,103 +306,245 @@ class CleaningScreen extends StatefulWidget {
 }
 
 class _CleaningScreenState extends State<CleaningScreen> {
-  bool _busy = false;
-  String _result = '';
+  List<CleanCategory> _categories = [];
+  final Set<String> _selected = <String>{};
+  bool _scanning = true;
+  bool _cleaning = false;
+  bool _hasAccess = false;
+  CleanResult? _result;
 
-  Future<void> _clean() async {
-    setState(() {
-      _busy = true;
-      _result = '';
-    });
-    final freed = await StatsService().cleanCaches();
+  @override
+  void initState() {
+    super.initState();
+    _prepare();
+  }
+
+  Future<void> _prepare() async {
+    setState(() => _scanning = true);
+    final access = await StatsService.hasStorageAccess();
+    final list = await StatsService.scanCleanables();
     if (!mounted) return;
     setState(() {
-      _busy = false;
-      _result = '${formatBytes(freed)} libérés dans les caches de l’application.';
+      _hasAccess = access;
+      _categories = list;
+      _selected.clear();
+      _selected.addAll(
+        list.where((c) => c.id != 'old_apks').map((c) => c.id),
+      );
+      _scanning = false;
     });
+  }
+
+  Future<void> _requestAccess() async {
+    await StatsService.requestStorageAccess();
+    await Future<void>.delayed(const Duration(seconds: 2));
+    await _prepare();
+  }
+
+  Future<void> _clean() async {
+    if (_selected.isEmpty) return;
+    setState(() {
+      _cleaning = true;
+      _result = null;
+    });
+    final result = await StatsService.cleanSelected(_selected.toList());
+    if (!mounted) return;
+    setState(() {
+      _cleaning = false;
+      _result = result;
+    });
+    await _prepare();
   }
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        SectionCard(
-          title: 'Nettoyage sûr',
-          icon: Icons.cleaning_services,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text(
-                'Seuls les caches appartenant à Youssef Tuto14 sont vidés. '
-                'Aucun fichier système, aucune application tierce.',
-                style: TextStyle(fontSize: 13, color: Colors.black54),
-              ),
-              const SizedBox(height: 16),
-              ElevatedButton.icon(
-                onPressed: _busy ? null : _clean,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: kPrimary,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
+    final total = _categories.fold<int>(0, (sum, c) => sum + c.bytes);
+    return RefreshIndicator(
+      onRefresh: _prepare,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(colors: [kPrimary, kSky]),
+              borderRadius: BorderRadius.all(Radius.circular(20)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Nettoyage réel',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
-                icon: _busy
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(color: Colors.white),
-                      )
-                    : const Icon(Icons.delete_sweep),
-                label: const Text('Nettoyer les caches'),
-              ),
-              if (_result.isNotEmpty) ...[
-                const SizedBox(height: 14),
+                const SizedBox(height: 6),
                 Text(
-                  _result,
-                  style: const TextStyle(
-                    color: kMint,
-                    fontWeight: FontWeight.w700,
-                  ),
+                  '${_categories.length} catégories analysées · ${formatBytes(total)} détectés',
+                  style: const TextStyle(color: Colors.white70, fontSize: 12),
                 ),
               ],
-            ],
+            ),
           ),
-        ),
-        SectionCard(
-          title: 'Ce que fait l’application',
-          icon: Icons.verified_user,
-          child: const Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _Bullet('Vide le cache interne et externe de l’app'),
-              _Bullet('Respecte le bac à sable Android'),
-              _Bullet('Aucun root, aucun risque pour le téléphone'),
-              _Bullet('Journal des actions conservé localement'),
-            ],
+          const SizedBox(height: 14),
+          if (!_hasAccess)
+            SectionCard(
+              title: 'Accès aux fichiers du téléphone',
+              icon: Icons.folder_shared,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Pour nettoyer les caches publics et les résidus, Android demande '
+                    'l’autorisation « Tous les fichiers ». Aucun fichier système '
+                    'ne sera supprimé.',
+                    style: TextStyle(fontSize: 13, color: Colors.black54),
+                  ),
+                  const SizedBox(height: 12),
+                  ElevatedButton.icon(
+                    onPressed: _requestAccess,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: kPrimary,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    icon: const Icon(Icons.lock_open),
+                    label: const Text('Autoriser l’accès'),
+                  ),
+                ],
+              ),
+            ),
+          SectionCard(
+            title: 'Éléments à nettoyer',
+            icon: Icons.cleaning_services,
+            child: _scanning
+                ? const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Center(
+                      child: CircularProgressIndicator(color: kPrimary),
+                    ),
+                  )
+                : _categories.isEmpty
+                    ? const Text('Aucun élément détecté.')
+                    : Column(
+                        children: [
+                          ..._categories.map(
+                            (c) => CheckboxListTile(
+                              value: _selected.contains(c.id),
+                              onChanged: (value) => setState(() {
+                                if (value == true) {
+                                  _selected.add(c.id);
+                                } else {
+                                  _selected.remove(c.id);
+                                }
+                              }),
+                              activeColor: kPrimary,
+                              secondary: Icon(
+                                c.id == 'old_apks'
+                                    ? Icons.android
+                                    : Icons.delete_sweep,
+                                color: kSky,
+                              ),
+                              title: Text(
+                                c.title,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              subtitle: Text(
+                                '${c.description}\n'
+                                '${c.fileCount} fichiers · ${formatBytes(c.bytes)}'
+                                '${c.samples.isEmpty ? '' : ' · ex. ${c.samples.first}'}',
+                                style: const TextStyle(fontSize: 11),
+                              ),
+                              isThreeLine: true,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: _cleaning ? null : _prepare,
+                                  icon: const Icon(Icons.refresh),
+                                  label: const Text('ANALYSER'),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: ElevatedButton.icon(
+                                  onPressed: _cleaning || _selected.isEmpty
+                                      ? null
+                                      : _clean,
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: kPrimary,
+                                  ),
+                                  icon: _cleaning
+                                      ? const SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            color: Colors.white,
+                                          ),
+                                        )
+                                      : const Icon(Icons.delete_forever),
+                                  label: const Text('NETTOYER'),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
           ),
-        ),
-      ],
+          if (_result != null)
+            SectionCard(
+              title: 'Résultat du nettoyage',
+              icon: Icons.check_circle,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${formatBytes(_result!.freedBytes)} libérés · '
+                    '${_result!.deletedFiles} fichiers supprimés',
+                    style: const TextStyle(
+                      color: kMint,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  ..._result!.entries.take(6).map(
+                        (e) => Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Text(
+                            '${e.time} · ${e.action} · ${e.detail}',
+                            style: const TextStyle(fontSize: 11),
+                          ),
+                        ),
+                      ),
+                ],
+              ),
+            ),
+          SectionCard(
+            title: 'Limite honnête',
+            icon: Icons.info_outline,
+            child: const Text(
+              'Sans root, Android interdit la suppression des caches système '
+              '(/data, /cache) et des dossiers privés des autres applications. '
+              'Youssef Tuto14 nettoie tout ce qui est accessible légalement : '
+              'caches publics, miniatures, fichiers résiduels et anciens APK '
+              'téléchargés. Rien n’est fait sans que tu le voies et le chooses.',
+              style: TextStyle(fontSize: 12, color: Colors.black54),
+            ),
+          ),
+        ],
+      ),
     );
   }
-}
-
-class _Bullet extends StatelessWidget {
-  final String text;
-  const _Bullet(this.text);
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: Row(
-          children: [
-            const Icon(Icons.check_circle, color: kMint, size: 16),
-            const SizedBox(width: 8),
-            Expanded(child: Text(text, style: const TextStyle(fontSize: 13))),
-          ],
-        ),
-      );
 }
 
 class StorageScreen extends StatefulWidget {
@@ -482,6 +556,7 @@ class StorageScreen extends StatefulWidget {
 
 class _StorageScreenState extends State<StorageScreen> {
   DeviceStats _stats = const DeviceStats();
+  List<CleanCategory> _categories = [];
 
   @override
   void initState() {
@@ -491,52 +566,77 @@ class _StorageScreenState extends State<StorageScreen> {
 
   Future<void> _load() async {
     final s = await StatsService.getStats();
+    final list = await StatsService.scanCleanables();
     if (!mounted) return;
-    setState(() => _stats = s);
+    setState(() {
+      _stats = s;
+      _categories = list;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final used = (_stats.totalStorage - _stats.freeStorage).clamp(0, 1 << 60);
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        SectionCard(
-          title: 'Espace interne',
-          icon: Icons.pie_chart,
-          child: Column(
-            children: [
-              MetricBar(
-                label: 'Utilisé',
-                percent: _stats.totalStorage > 0
-                    ? used * 100 / _stats.totalStorage
-                    : 0,
-                color: kPrimary,
-                trailing: formatBytes(used),
-              ),
-              MetricBar(
-                label: 'Libre',
-                percent: _stats.totalStorage > 0
-                    ? _stats.freeStorage * 100 / _stats.totalStorage
-                    : 0,
-                color: kMint,
-                trailing: formatBytes(_stats.freeStorage),
-              ),
-            ],
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          SectionCard(
+            title: 'Espace interne',
+            icon: Icons.pie_chart,
+            child: Column(
+              children: [
+                MetricBar(
+                  label: 'Utilisé',
+                  percent: _stats.totalStorage > 0
+                      ? used * 100 / _stats.totalStorage
+                      : 0,
+                  color: kPrimary,
+                  trailing: formatBytes(used),
+                ),
+                MetricBar(
+                  label: 'Libre',
+                  percent: _stats.totalStorage > 0
+                      ? _stats.freeStorage * 100 / _stats.totalStorage
+                      : 0,
+                  color: kMint,
+                  trailing: formatBytes(_stats.freeStorage),
+                ),
+              ],
+            ),
           ),
-        ),
-        SectionCard(
-          title: 'Détails',
-          icon: Icons.folder,
-          child: Column(
-            children: [
-              _Row(label: 'Total', value: formatBytes(_stats.totalStorage)),
-              _Row(label: 'Cache de l’app', value: 'géré par le nettoyage'),
-              _Row(label: 'Paquet', value: _stats.packageName.isEmpty ? '—' : _stats.packageName),
-            ],
+          SectionCard(
+            title: 'Détail par catégorie',
+            icon: Icons.folder,
+            child: _categories.isEmpty
+                ? const Text('Analyse en cours…')
+                : Column(
+                    children: _categories
+                        .map(
+                          (c) => _Row(
+                            label: c.title,
+                            value: '${formatBytes(c.bytes)} (${c.fileCount})',
+                          ),
+                        )
+                        .toList(),
+                  ),
           ),
-        ),
-      ],
+          SectionCard(
+            title: 'Informations',
+            icon: Icons.info_outline,
+            child: Column(
+              children: [
+                _Row(label: 'Total', value: formatBytes(_stats.totalStorage)),
+                _Row(
+                  label: 'Paquet',
+                  value: _stats.packageName.isEmpty ? '—' : _stats.packageName,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -552,7 +652,7 @@ class _Row extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(label, style: const TextStyle(fontSize: 13)),
+            Expanded(child: Text(label, style: const TextStyle(fontSize: 13))),
             Text(
               value,
               style: const TextStyle(
@@ -566,33 +666,80 @@ class _Row extends StatelessWidget {
       );
 }
 
-class AboutScreen extends StatefulWidget {
-  const AboutScreen({super.key});
+class LogScreen extends StatefulWidget {
+  const LogScreen({super.key});
 
   @override
-  State<AboutScreen> createState() => _AboutScreenState();
+  State<LogScreen> createState() => _LogScreenState();
 }
 
-class _AboutScreenState extends State<AboutScreen> {
-  bool _checking = false;
-  String _message = '';
+class _LogScreenState extends State<LogScreen> {
+  List<CleanLogEntry> _entries = [];
 
-  Future<void> _checkUpdate() async {
-    setState(() {
-      _checking = true;
-      _message = '';
-    });
-    final release = await UpdateService.checkLatest(
-      android: defaultTargetPlatform == TargetPlatform.android,
-    );
-    if (!mounted) return;
-    setState(() => _checking = false);
-    if (release == null) {
-      setState(() => _message = 'Tu es à jour. Aucune nouvelle version.');
-      return;
-    }
-    await showUpdateDialog(context, release);
+  @override
+  void initState() {
+    super.initState();
+    _load();
   }
+
+  Future<void> _load() async {
+    final list = await StatsService.getCleanLog();
+    if (!mounted) return;
+    setState(() => _entries = list);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          SectionCard(
+            title: 'Journal des nettoyages',
+            icon: Icons.article,
+            child: _entries.isEmpty
+                ? const Text(
+                    'Aucune action enregistrée. Lance un nettoyage pour voir '
+                    'chaque étape écrite ici.',
+                    style: TextStyle(fontSize: 13, color: Colors.black54),
+                  )
+                : Column(
+                    children: _entries.map(
+                      (e) => Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: kBackground,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${e.time} · ${e.action}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: kPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(e.detail, style: const TextStyle(fontSize: 12)),
+                          ],
+                        ),
+                      ),
+                    ).toList(),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class AboutScreen extends StatelessWidget {
+  const AboutScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -616,50 +763,34 @@ class _AboutScreenState extends State<AboutScreen> {
                   fontWeight: FontWeight.w800,
                 ),
               ),
-              SizedBox(height: 4),
+              const SizedBox(height: 4),
               Text(
-                'Version $AppConfig.version · Application native',
+                'Version $AppConfig.version · Android natif',
                 style: const TextStyle(color: Colors.white70, fontSize: 12),
               ),
             ],
           ),
         ),
         const SizedBox(height: 16),
+        ValueListenableBuilder<String>(
+          valueListenable: updateStatusNotifier,
+          builder: (context, status, _) => SectionCard(
+            title: 'Mises à jour automatiques',
+            icon: Icons.cloud_download,
+            child: Text(status, style: const TextStyle(fontSize: 13)),
+          ),
+        ),
         SectionCard(
-          title: 'Mises à jour à distance',
-          icon: Icons.cloud_download,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+          title: 'Ce que fait cette version',
+          icon: Icons.verified_user,
+          child: const Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'L’application reste locale. Elle interroge seulement GitHub '
-                'Releases pour savoir si une nouvelle version existe. '
-                'Rien n’est installé sans ton accord.',
-                style: TextStyle(fontSize: 13, color: Colors.black54),
-              ),
-              const SizedBox(height: 14),
-              ElevatedButton.icon(
-                onPressed: _checking ? null : _checkUpdate,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: kPrimary,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-                icon: _checking
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(color: Colors.white),
-                      )
-                    : const Icon(Icons.system_update),
-                label: const Text('Vérifier les mises à jour'),
-              ),
-              if (_message.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Text(_message, style: const TextStyle(color: kMint)),
-              ],
+              _Bullet('Vérifie GitHub au lancement, télécharge et vérifie le SHA-256'),
+              _Bullet('Ouvre automatiquement l’installateur Android (confirmation requise)'),
+              _Bullet('Analyse 5 catégories de caches et résidus réels'),
+              _Bullet('Écrit chaque action dans le Journal'),
+              _Bullet('Aucun fichier système supprimé, aucun root requis'),
             ],
           ),
         ),
@@ -669,14 +800,31 @@ class _AboutScreenState extends State<AboutScreen> {
           child: const Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _Bullet('Whitelist stricte des chemins nettoyés'),
-              _Bullet('Jamais de fichiers système ni de sécurité'),
-              _Bullet('Démarrage et paramètres réversibles'),
-              _Bullet('Journal complet de chaque action'),
+              _Bullet('Whitelist stricte des dossiers nettoyés'),
+              _Bullet('Aucun fichier système ni sécurité touché'),
+              _Bullet('Choix des catégories avant suppression'),
+              _Bullet('Journal complet conservé sur le téléphone'),
             ],
           ),
         ),
       ],
     );
   }
+}
+
+class _Bullet extends StatelessWidget {
+  final String text;
+  const _Bullet(this.text);
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Row(
+          children: [
+            const Icon(Icons.check_circle, color: kMint, size: 16),
+            const SizedBox(width: 8),
+            Expanded(child: Text(text, style: const TextStyle(fontSize: 13))),
+          ],
+        ),
+      );
 }

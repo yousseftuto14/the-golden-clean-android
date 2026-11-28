@@ -1,17 +1,29 @@
 package com.youssef.tuto14.android
 
 import android.app.ActivityManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.net.TrafficStats
+import android.net.Uri
 import android.os.BatteryManager
+import android.os.Build
+import android.os.Environment
 import android.os.StatFs
+import android.provider.Settings
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -19,6 +31,10 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private lateinit var channel: MethodChannel
     private lateinit var context: Context
     private val executor = Executors.newSingleThreadExecutor()
+    private var lastScan: MutableMap<String, List<File>> = mutableMapOf()
+    private val logFile: File
+        get() = File(context.filesDir, "clean_log.txt")
+    private val dateFormat = SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault())
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         context = binding.applicationContext
@@ -35,7 +51,31 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         when (call.method) {
             "getStats" -> result.success(getStats())
             "getProcesses" -> result.success(getProcesses())
-            "cleanCaches" -> result.success(cleanCaches())
+            "cleanCaches" -> result.success(cleanFiles(listOf("app_cache")).first)
+            "scanCleanables" -> result.success(scanCleanables())
+            "cleanSelected" -> {
+                val ids = call.argument<List<String>>("ids") ?: emptyList()
+                val pair = cleanFiles(ids)
+                result.success(
+                    mapOf(
+                        "freedBytes" to pair.first,
+                        "deletedFiles" to pair.second,
+                        "entries" to recentEntries(ids, pair.first, pair.second),
+                    )
+                )
+            }
+            "getCleanLog" -> result.success(readLog())
+            "hasStorageAccess" -> result.success(hasStorageAccess())
+            "requestStorageAccess" -> {
+                requestStorageAccess()
+                result.success(null)
+            }
+            "showNotification" -> result.success(
+                showNotification(
+                    call.argument<String>("title") ?: "Youssef Tuto14",
+                    call.argument<String>("body") ?: "",
+                )
+            )
             "getAppInfo" -> result.success(getAppInfo())
             "installApk" -> result.success(installApk(call.argument<String>("path")))
             else -> result.notImplemented()
@@ -67,7 +107,8 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         var batteryPercent = -1.0
         var charging = false
         try {
-            val battery = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val battery =
+                context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
             val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
             val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
             if (level >= 0 && scale > 0) batteryPercent = level * 100.0 / scale
@@ -145,23 +186,246 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         return result.sortedByDescending { it["memoryMb"] as Double }.take(40)
     }
 
-    private fun deleteDirectory(dir: File?): Long {
-        if (dir == null || !dir.exists()) return 0L
-        var freed = 0L
-        dir.listFiles()?.forEach { child ->
-            freed += if (child.isDirectory) {
-                deleteDirectory(child)
-            } else {
-                val size = child.length()
-                if (child.delete()) size else 0L
-            }
+    private fun hasStorageAccess(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else {
+            ContextCompat.checkSelfPermission(
+                context,
+                android.Manifest.permission.WRITE_EXTERNAL_STORAGE,
+            ) == PackageManager.PERMISSION_GRANTED
         }
-        return freed
     }
 
-    private fun cleanCaches(): Long {
-        val dirs = listOf(context.cacheDir, context.codeCacheDir, context.externalCacheDir)
-        return dirs.fold(0L) { total, dir -> total + deleteDirectory(dir) }
+    private fun requestStorageAccess() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:${context.packageName}"),
+            )
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try {
+                context.startActivity(intent)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun collectFiles(dir: File): List<File> {
+        if (!dir.exists() || !dir.isDirectory) return emptyList()
+        return dir.walkTopDown().filter { it.isFile }.toList()
+    }
+
+    private fun category(
+        id: String,
+        title: String,
+        description: String,
+        dirs: List<File>,
+        requiresAccess: Boolean,
+    ): Map<String, Any> {
+        val files = dirs.flatMap { collectFiles(it) }.distinctBy { it.path }
+        lastScan[id] = files
+        return mapOf(
+            "id" to id,
+            "title" to title,
+            "description" to description,
+            "fileCount" to files.size,
+            "bytes" to files.fold(0L) { acc, file -> acc + file.length() },
+            "requiresStorageAccess" to requiresAccess,
+            "samples" to files.take(3).map { it.name },
+        )
+    }
+
+    private fun scanCleanables(): List<Map<String, Any>> {
+        val categories = mutableListOf<Map<String, Any>>()
+        categories.add(
+            category(
+                "app_cache",
+                "Cache de Youssef Tuto14",
+                "Fichiers temporaires créés par l'application elle-même. Toujours sûr.",
+                listOf(context.cacheDir, context.codeCacheDir, context.externalCacheDir)
+                    .filterNotNull(),
+                false,
+            )
+        )
+
+        if (!hasStorageAccess()) return categories
+
+        val root = Environment.getExternalStorageDirectory()
+        val thumbnails = listOf(
+            File(root, "DCIM/.thumbnails"),
+            File(root, "Pictures/.thumbnails"),
+            File(root, "Movies/.thumbnails"),
+        )
+        categories.add(
+            category(
+                "thumbnails",
+                "Miniatures d'images et vidéos",
+                "Vignettes recalculées automatiquement par Android. Aucune photo supprimée.",
+                thumbnails,
+                true,
+            )
+        )
+
+        val dataDir = File(root, "Android/data")
+        val appCaches = dataDir.listFiles()
+            ?.map { File(it, "cache") }
+            ?.filter { it.exists() }
+            ?: emptyList()
+        categories.add(
+            category(
+                "app_caches",
+                "Caches publics des applications",
+                "Dossiers cache accessibles dans Android/data. Les données personnelles ne sont pas touchées.",
+                appCaches,
+                true,
+            )
+        )
+
+        val tempFiles = mutableListOf<File>()
+        val tempExtensions = setOf("tmp", "temp", "part", "crdownload", "thumbs.db", ".ds_store")
+        for (name in listOf("Download", "Documents", "DCIM", "Pictures", "Movies", "Music")) {
+            val dir = File(root, name)
+            if (!dir.exists()) continue
+            dir.walkTopDown().maxDepth(4).filter { it.isFile }.forEach { file ->
+                val lower = file.name.lowercase(Locale.getDefault())
+                if (tempExtensions.any { lower.endsWith(it) }) tempFiles.add(file)
+            }
+        }
+        lastScan["temp_files"] = tempFiles
+        categories.add(
+            mapOf(
+                "id" to "temp_files",
+                "title" to "Fichiers résiduels",
+                "description" to "Fichiers .tmp, .part et vignettes obsolètes laissés par les téléchargements.",
+                "fileCount" to tempFiles.size,
+                "bytes" to tempFiles.fold(0L) { acc, file -> acc + file.length() },
+                "requiresStorageAccess" to true,
+                "samples" to tempFiles.take(3).map { it.name },
+            )
+        )
+
+        val apks = File(root, "Download")
+            .listFiles { file -> file.isFile && file.name.lowercase(Locale.getDefault()).endsWith(".apk") }
+            ?.toList()
+            ?: emptyList()
+        lastScan["old_apks"] = apks
+        categories.add(
+            mapOf(
+                "id" to "old_apks",
+                "title" to "Anciens installateurs téléchargés",
+                "description" to "Fichiers APK dans Téléchargements. Optionnel : décoche si tu veux les garder.",
+                "fileCount" to apks.size,
+                "bytes" to apks.fold(0L) { acc, file -> acc + file.length() },
+                "requiresStorageAccess" to true,
+                "samples" to apks.take(3).map { it.name },
+            )
+        )
+
+        return categories
+    }
+
+    private fun appendLog(action: String, detail: String) {
+        try {
+            logFile.appendText("${dateFormat.format(Date())}|$action|$detail\n")
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun readLog(): List<Map<String, Any>> {
+        if (!logFile.exists()) return emptyList()
+        return logFile.readLines()
+            .asReversed()
+            .take(120)
+            .mapNotNull { line ->
+                val parts = line.split("|", limit = 3)
+                if (parts.size == 3) {
+                    mapOf("time" to parts[0], "action" to parts[1], "detail" to parts[2])
+                } else {
+                    null
+                }
+            }
+    }
+
+    private fun recentEntries(
+        ids: List<String>,
+        freed: Long,
+        count: Int,
+    ): List<Map<String, Any>> {
+        return readLog().take(ids.size + 1).map {
+            mapOf(
+                "time" to it["time"].toString(),
+                "action" to it["action"].toString(),
+                "detail" to it["detail"].toString(),
+            )
+        } + listOf(
+            mapOf(
+                "time" to dateFormat.format(Date()),
+                "action" to "TOTAL",
+                "detail" to "$count fichiers supprimés, ${freed / 1024} Ko libérés",
+            )
+        )
+    }
+
+    private fun cleanFiles(ids: List<String>): Pair<Long, Int> {
+        if (lastScan.isEmpty()) scanCleanables()
+        var freed = 0L
+        var count = 0
+        for (id in ids) {
+            val files = lastScan[id] ?: continue
+            var categoryFreed = 0L
+            var categoryCount = 0
+            for (file in files) {
+                try {
+                    if (file.exists() && file.isFile) {
+                        val size = file.length()
+                        if (file.delete()) {
+                            freed += size
+                            categoryFreed += size
+                            count++
+                            categoryCount++
+                        }
+                    }
+                } catch (_: Exception) {
+                }
+            }
+            appendLog(id, "$categoryCount fichiers, ${categoryFreed / 1024} Ko libérés")
+        }
+        appendLog("NETTOYAGE", "Terminé : $count fichiers, ${freed / 1024} Ko libérés")
+        return Pair(freed, count)
+    }
+
+    private fun showNotification(title: String, body: String): Boolean {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(
+                context,
+                android.Manifest.permission.POST_NOTIFICATIONS,
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return false
+        }
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val channelId = "youssef_tuto14_updates"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val existing = manager.getNotificationChannel(channelId)
+            if (existing == null) {
+                manager.createNotificationChannel(
+                    NotificationChannel(
+                        channelId,
+                        "Mises à jour Youssef Tuto14",
+                        NotificationManager.IMPORTANCE_DEFAULT,
+                    )
+                )
+            }
+        }
+        val notification = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setAutoCancel(true)
+            .build()
+        manager.notify(1001, notification)
+        return true
     }
 
     private fun installApk(path: String?): Boolean {
@@ -172,7 +436,7 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             val uri = FileProvider.getUriForFile(
                 context,
                 "${context.packageName}.fileprovider",
-                file
+                file,
             )
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "application/vnd.android.package-archive")

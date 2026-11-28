@@ -121,6 +121,76 @@ class ReleaseInfo {
   });
 }
 
+class CleanCategory {
+  final String id;
+  final String title;
+  final String description;
+  final int fileCount;
+  final int bytes;
+  final bool requiresStorageAccess;
+  final List<String> samples;
+
+  const CleanCategory({
+    required this.id,
+    required this.title,
+    required this.description,
+    required this.fileCount,
+    required this.bytes,
+    required this.requiresStorageAccess,
+    required this.samples,
+  });
+
+  factory CleanCategory.fromMap(Map<dynamic, dynamic> m) => CleanCategory(
+        id: (m['id'] as String?) ?? '',
+        title: (m['title'] as String?) ?? '',
+        description: (m['description'] as String?) ?? '',
+        fileCount: (m['fileCount'] as num?)?.toInt() ?? 0,
+        bytes: (m['bytes'] as num?)?.toInt() ?? 0,
+        requiresStorageAccess: m['requiresStorageAccess'] as bool? ?? false,
+        samples: (m['samples'] as List?)?.whereType<String>().toList() ?? [],
+      );
+}
+
+class CleanLogEntry {
+  final String time;
+  final String action;
+  final String detail;
+
+  const CleanLogEntry({
+    required this.time,
+    required this.action,
+    required this.detail,
+  });
+
+  factory CleanLogEntry.fromMap(Map<dynamic, dynamic> m) => CleanLogEntry(
+        time: (m['time'] as String?) ?? '',
+        action: (m['action'] as String?) ?? '',
+        detail: (m['detail'] as String?) ?? '',
+      );
+}
+
+class CleanResult {
+  final int freedBytes;
+  final int deletedFiles;
+  final List<CleanLogEntry> entries;
+
+  const CleanResult({
+    required this.freedBytes,
+    required this.deletedFiles,
+    required this.entries,
+  });
+
+  factory CleanResult.fromMap(Map<dynamic, dynamic> m) => CleanResult(
+        freedBytes: (m['freedBytes'] as num?)?.toInt() ?? 0,
+        deletedFiles: (m['deletedFiles'] as num?)?.toInt() ?? 0,
+        entries: (m['entries'] as List?)
+                ?.whereType<Map<dynamic, dynamic>>()
+                .map(CleanLogEntry.fromMap)
+                .toList() ??
+            [],
+      );
+}
+
 String formatBytes(int bytes) {
   if (bytes <= 0) return '0 Mo';
   final units = ['octets', 'Ko', 'Mo', 'Go', 'To'];
