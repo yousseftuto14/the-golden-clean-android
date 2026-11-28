@@ -78,30 +78,38 @@ class _MainShellState extends State<MainShell> {
   }
 
   Future<void> _autoUpdate() async {
-    updateStatusNotifier.value = 'Recherche de mise à jour…';
-    final release = await UpdateService.checkLatest(
-      android: defaultTargetPlatform == TargetPlatform.android,
-    );
-    if (!mounted) return;
-    if (release == null) {
-      updateStatusNotifier.value =
-          'Application à jour (v${AppConfig.version}) · vérification auto activée';
-      return;
-    }
+    // Un seul flux de mise à jour à la fois, même si l'utilisateur appuie
+    // plusieurs fois sur "Vérifier les mises à jour".
+    if (updateBusy.value) return;
+    updateBusy.value = true;
+    try {
+      updateStatusNotifier.value = 'Recherche de mise à jour…';
+      final release = await UpdateService.checkLatest(
+        android: defaultTargetPlatform == TargetPlatform.android,
+      );
+      if (!mounted) return;
+      if (release == null) {
+        updateStatusNotifier.value =
+            'Application à jour (v${AppConfig.version}) · vérification auto activée';
+        return;
+      }
 
-    updateStatusNotifier.value =
-        'Version ${release.version} trouvée · choix du téléchargement…';
-    // Notification avec deux actions directes : GitHub ou téléchargement.
-    await StatsService.showNotification(
-      'Mise à jour disponible',
-      'Version ${release.version} : choisis GitHub ou Télécharger.',
-      url: release.htmlUrl,
-      downloadUrl: release.downloadUrl,
-      assetName: release.assetName,
-    );
-    // Dialogue explicite : texte lisible, deux choix, puis confirmation d'installation.
-    if (!mounted) return;
-    await showUpdateDialog(context, release);
+      updateStatusNotifier.value =
+          'Version ${release.version} trouvée · choix du téléchargement…';
+      // Notification avec deux actions directes : GitHub ou téléchargement.
+      await StatsService.showNotification(
+        'Mise à jour disponible',
+        'Version ${release.version} : choisis GitHub ou Télécharger.',
+        url: release.htmlUrl,
+        downloadUrl: release.downloadUrl,
+        assetName: release.assetName,
+      );
+      // Dialogue explicite : texte lisible, deux choix, puis confirmation d'installation.
+      if (!mounted) return;
+      await showUpdateDialog(context, release);
+    } finally {
+      updateBusy.value = false;
+    }
   }
 
   @override

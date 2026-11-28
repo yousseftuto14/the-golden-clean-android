@@ -292,6 +292,8 @@ class UpdateService {
       if (response.statusCode != 200) return null;
 
       final data = jsonDecode(response.body) as Map<String, dynamic>;
+      // Sécurité : on ne propose que des releases stables et publiques.
+      if (data['draft'] == true || data['prerelease'] == true) return null;
       final tag = (data['tag_name'] as String?) ?? '';
       final latest = AppVersion.parse(tag);
       final current = AppVersion.parse(AppConfig.version);
@@ -310,13 +312,20 @@ class UpdateService {
       }
       if (chosen == null) return null;
 
+      final rawName = (chosen['name'] as String?) ?? 'update$suffix';
+      // On garde uniquement le nom de fichier : jamais un chemin fourni par le réseau.
+      final assetName = rawName.split(RegExp(r'[\\/]')).last;
+      if (assetName.isEmpty) return null;
+      final downloadUrl = (chosen['browser_download_url'] as String?) ?? '';
+      if (!downloadUrl.startsWith('https://')) return null;
+
       final digest = (chosen['digest'] as String?) ?? '';
       final sha = digest.startsWith('sha256:') ? digest.substring(7) : '';
       return ReleaseInfo(
         version: tag.replaceFirst(RegExp(r'^v'), ''),
         notes: (data['body'] as String?) ?? 'Nouvelle version disponible.',
-        assetName: (chosen['name'] as String?) ?? 'update$suffix',
-        downloadUrl: (chosen['browser_download_url'] as String?) ?? '',
+        assetName: assetName,
+        downloadUrl: downloadUrl,
         sha256: sha,
         size: (chosen['size'] as num?)?.toInt() ?? 0,
         htmlUrl: (data['html_url'] as String?) ?? uri.toString(),
@@ -325,6 +334,18 @@ class UpdateService {
       debugPrint('checkLatest: $e');
       return null;
     }
+  }
+
+  static Future<bool> _isValid(File file, ReleaseInfo release) async {
+    if (!await file.exists()) return false;
+    final length = await file.length();
+    if (length == 0) return false;
+    if (release.size > 0 && length != release.size) return false;
+    if (release.sha256.isNotEmpty) {
+      final actual = sha256.convert(await file.readAsBytes()).toString();
+      if (actual.toLowerCase() != release.sha256.toLowerCase()) return false;
+    }
+    return true;
   }
 
   static Future<String> download(
@@ -338,6 +359,19 @@ class UpdateService {
     if (!await folder.exists()) await folder.create(recursive: true);
     final file = File('${folder.path}${Platform.pathSeparator}${release.assetName}');
 
+    // Déjà téléchargé et vérifié ? On ne retélécharge pas (utile après une
+    // erreur d'installation ou un redémarrage).
+    if (await _isValid(file, release)) {
+      onProgress?.call(1.0);
+      return file.path;
+    }
+
+    if (!release.downloadUrl.startsWith('https://')) {
+      throw const FormatException('URL de mise à jour invalide.');
+    }
+    final part = File('${file.path}.part');
+    if (await part.exists()) await part.delete();
+
     final request = http.Request('GET', Uri.parse(release.downloadUrl));
     final response = await http.Client().send(request).timeout(const Duration(minutes: 5));
     if (response.statusCode != 200) {
@@ -345,23 +379,31 @@ class UpdateService {
     }
     final total = response.contentLength ?? release.size;
     var received = 0;
-    final sink = file.openWrite();
-    await for (final chunk in response.stream) {
-      sink.add(chunk);
-      received += chunk.length;
-      if (total > 0) onProgress?.call((received / total).clamp(0.0, 1.0));
+    final sink = part.openWrite();
+    try {
+      await for (final chunk in response.stream) {
+        sink.add(chunk);
+        received += chunk.length;
+        if (total > 0) onProgress?.call((received / total).clamp(0.0, 1.0));
+      }
+    } finally {
+      await sink.close();
     }
-    await sink.close();
     onProgress?.call(1.0);
 
+    if (release.size > 0 && await part.length() != release.size) {
+      await part.delete();
+      throw const FormatException('Taille de téléchargement incorrecte : mise à jour refusée.');
+    }
     if (release.sha256.isNotEmpty) {
-      final bytes = await file.readAsBytes();
-      final actual = sha256.convert(bytes).toString();
+      final actual = sha256.convert(await part.readAsBytes()).toString();
       if (actual.toLowerCase() != release.sha256.toLowerCase()) {
-        await file.delete();
+        await part.delete();
         throw const FormatException('Signature SHA-256 invalide : mise à jour refusée.');
       }
     }
+    if (await file.exists()) await file.delete();
+    await part.rename(file.path);
     return file.path;
   }
 }

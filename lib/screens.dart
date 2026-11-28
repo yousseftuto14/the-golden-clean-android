@@ -799,20 +799,26 @@ class AboutScreen extends StatelessWidget {
             icon: Icons.system_update,
             tooltip: 'Contacter GitHub Releases et afficher les choix de téléchargement',
             onPressed: () async {
-              updateStatusNotifier.value = 'Recherche de mise à jour…';
-              final release = await UpdateService.checkLatest(android: true);
-              if (!context.mounted) return;
-              if (release == null) {
+              if (updateBusy.value) return;
+              updateBusy.value = true;
+              try {
+                updateStatusNotifier.value = 'Recherche de mise à jour…';
+                final release = await UpdateService.checkLatest(android: true);
+                if (!context.mounted) return;
+                if (release == null) {
+                  updateStatusNotifier.value =
+                      'Aucune nouvelle version (v$AppConfig.version).';
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Tu es à jour.')),
+                  );
+                  return;
+                }
                 updateStatusNotifier.value =
-                    'Aucune nouvelle version (v$AppConfig.version).';
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Tu es à jour.')),
-                );
-                return;
+                    'Version ${release.version} trouvée · choisis le téléchargement';
+                await showUpdateDialog(context, release);
+              } finally {
+                updateBusy.value = false;
               }
-              updateStatusNotifier.value =
-                  'Version ${release.version} trouvée · choisis le téléchargement';
-              await showUpdateDialog(context, release);
             },
           ),
         ),
