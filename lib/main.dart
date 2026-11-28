@@ -5,6 +5,7 @@ import 'config.dart';
 import 'screens.dart';
 import 'services.dart';
 import 'state.dart';
+import 'tools_screen.dart';
 import 'ui_kit.dart';
 import 'update_dialog.dart';
 import 'widgets.dart';
@@ -66,6 +67,7 @@ class _MainShellState extends State<MainShell> {
     CleaningScreen(),
     StorageScreen(),
     LogScreen(),
+    ToolsScreen(),
     AboutScreen(),
   ];
 
@@ -120,7 +122,7 @@ class _MainShellState extends State<MainShell> {
           AccessibleIconButton(
             icon: Icons.info,
             label: 'À propos et mises à jour',
-            onPressed: () => setState(() => _index = 5),
+            onPressed: () => setState(() => _index = 6),
             color: Colors.white,
           ),
         ],
@@ -151,6 +153,10 @@ class _MainShellState extends State<MainShell> {
           BottomNavigationBarItem(
             icon: Icon(Icons.article),
             label: 'Journal',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.build),
+            label: 'Outils',
           ),
           BottomNavigationBarItem(
             icon: Icon(Icons.info),

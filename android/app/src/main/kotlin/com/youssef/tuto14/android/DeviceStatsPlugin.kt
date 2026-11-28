@@ -24,6 +24,7 @@ import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -86,6 +87,38 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             "getAppInfo" -> result.success(getAppInfo())
             "installApk" -> result.success(installApk(call.argument<String>("path")))
             "openUrl" -> result.success(openUrl(call.argument<String>("url")))
+            "scanDuplicates" -> result.success(scanDuplicates())
+            "scanLargeFiles" -> result.success(scanLargeFiles())
+            "deletePaths" -> {
+                val paths = call.argument<List<String>>("paths") ?: emptyList()
+                val pair = deletePaths(paths)
+                result.success(
+                    mapOf(
+                        "freedBytes" to pair.first,
+                        "deletedFiles" to pair.second,
+                        "entries" to listOf(
+                            mapOf(
+                                "time" to dateFormat.format(Date()),
+                                "action" to "SUPPRESSION",
+                                "detail" to "${pair.second} element(s), ${formatBytes(pair.first)}",
+                            )
+                        ),
+                    )
+                )
+            }
+            "getWhitelist" -> result.success(getWhitelist())
+            "setWhitelist" -> {
+                val paths = call.argument<List<String>>("paths") ?: emptyList()
+                result.success(setWhitelist(paths))
+            }
+            "quarantineFile" -> result.success(
+                quarantineFile(call.argument<String>("path") ?: "")
+            )
+            "restoreQuarantine" -> result.success(
+                restoreQuarantine(call.argument<String>("name") ?: "")
+            )
+            "exportLog" -> result.success(exportLog(call.argument<String>("format") ?: "txt"))
+            "getQuarantine" -> result.success(getQuarantine())
             else -> result.notImplemented()
         }
     }
@@ -330,6 +363,40 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             )
         )
 
+        val cutoff = System.currentTimeMillis() - 180L * 24 * 60 * 60 * 1000
+        val oldDownloads = File(root, "Download")
+            .walkTopDown().maxDepth(3).filter { it.isFile && it.lastModified() < cutoff }
+            .toList()
+        lastScan["old_downloads"] = oldDownloads
+        categories.add(
+            mapOf(
+                "id" to "old_downloads",
+                "title" to "Téléchargements anciens",
+                "description" to "Fichiers non ouverts depuis plus de 180 jours. Vérifie avant de cocher.",
+                "fileCount" to oldDownloads.size,
+                "bytes" to oldDownloads.fold(0L) { acc, file -> acc + file.length() },
+                "requiresStorageAccess" to true,
+                "samples" to oldDownloads.take(3).map { it.name },
+            )
+        )
+
+        val oldScreenshots = File(root, "DCIM/Screenshots")
+            .listFiles { file -> file.isFile && file.lastModified() < cutoff }
+            ?.toList()
+            ?: emptyList()
+        lastScan["old_screenshots"] = oldScreenshots
+        categories.add(
+            mapOf(
+                "id" to "old_screenshots",
+                "title" to "Anciennes captures d'écran",
+                "description" to "Captures de plus de 180 jours. Non cochées par défaut.",
+                "fileCount" to oldScreenshots.size,
+                "bytes" to oldScreenshots.fold(0L) { acc, file -> acc + file.length() },
+                "requiresStorageAccess" to true,
+                "samples" to oldScreenshots.take(3).map { it.name },
+            )
+        )
+
         return categories
     }
 
@@ -509,6 +576,192 @@ class DeviceStatsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             true
         } catch (_: Exception) {
             false
+        }
+    }
+
+    private fun formatBytes(bytes: Long): String {
+        if (bytes <= 0) return "0 octet"
+        val units = arrayOf("octets", "Ko", "Mo", "Go", "To")
+        val exp = minOf((Math.log(bytes.toDouble()) / Math.log(1024.0)).toInt(), units.size - 1)
+        val value = bytes / Math.pow(1024.0, exp.toDouble())
+        return String.format(Locale.getDefault(), "%.1f %s", value, units[exp])
+    }
+
+    private fun publicRoots(): List<File> {
+        val base = Environment.getExternalStorageDirectory()
+        return listOf(
+            File(base, Environment.DIRECTORY_DOWNLOADS),
+            File(base, Environment.DIRECTORY_DOCUMENTS),
+            File(base, Environment.DIRECTORY_DCIM),
+            File(base, Environment.DIRECTORY_PICTURES),
+            File(base, Environment.DIRECTORY_MOVIES),
+            File(base, Environment.DIRECTORY_MUSIC),
+        ).filter { it.exists() }
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun scanDuplicates(): List<Map<String, Any>> {
+        if (!hasStorageAccess()) return emptyList()
+        val groups = HashMap<String, MutableList<File>>()
+        for (root in publicRoots()) {
+            root.walkTopDown().maxDepth(4).filter { it.isFile && it.length() in 4096..(512L * 1024 * 1024) }
+                .forEach { file ->
+                    val key = "${file.length()}:${sha256(file)}"
+                    groups.getOrPut(key) { mutableListOf() }.add(file)
+                }
+        }
+        val result = mutableListOf<Map<String, Any>>()
+        groups.values.filter { it.size > 1 }.take(40).forEach { files ->
+            result.add(
+                mapOf(
+                    "hash" to sha256(files.first()),
+                    "size" to files.first().length(),
+                    "count" to files.size,
+                    "paths" to files.take(12).map { it.absolutePath },
+                )
+            )
+        }
+        return result.sortedByDescending { it["size"] as Long }
+    }
+
+    private fun scanLargeFiles(): List<Map<String, Any>> {
+        if (!hasStorageAccess()) return emptyList()
+        val cutoff = System.currentTimeMillis() - 180L * 24 * 60 * 60 * 1000
+        val result = mutableListOf<Map<String, Any>>()
+        for (root in publicRoots()) {
+            root.walkTopDown().maxDepth(5).filter { it.isFile && it.length() >= 25L * 1024 * 1024 }
+                .forEach { file ->
+                    result.add(
+                        mapOf(
+                            "path" to file.absolutePath,
+                            "name" to file.name,
+                            "size" to file.length(),
+                            "modified" to file.lastModified(),
+                            "old" to (file.lastModified() < cutoff),
+                        )
+                    )
+                }
+        }
+        return result.sortedByDescending { it["size"] as Long }.take(60)
+    }
+
+    private fun whitelistFile() = File(context.filesDir, "clean_whitelist.txt")
+
+    private fun getWhitelist(): List<String> {
+        val file = whitelistFile()
+        return if (file.exists()) file.readLines().filter { it.isNotBlank() } else emptyList()
+    }
+
+    private fun setWhitelist(paths: List<String>): Boolean {
+        return try {
+            whitelistFile().writeText(paths.filter { it.isNotBlank() }.distinct().joinToString("\n"))
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun isWhitelisted(path: String): Boolean = getWhitelist().any { path.startsWith(it) }
+
+    private fun deletePaths(paths: List<String>): Pair<Long, Int> {
+        var freed = 0L
+        var count = 0
+        for (raw in paths) {
+            val file = File(raw)
+            val canonical = try { file.canonicalPath } catch (_: Exception) { continue }
+            if (isWhitelisted(canonical)) continue
+            if (!file.exists() || !file.isFile) continue
+            val size = file.length()
+            if (file.delete()) {
+                freed += size
+                count += 1
+                appendLog("SUPPRESSION", "${file.name} (${formatBytes(size)})")
+            }
+        }
+        return Pair(freed, count)
+    }
+
+    private fun quarantineDir(): File {
+        val dir = File(context.filesDir, "quarantine")
+        if (!dir.exists()) dir.mkdirs()
+        return dir
+    }
+
+    private fun quarantineFile(path: String): Boolean {
+        val source = File(path)
+        if (!source.exists() || !source.isFile) return false
+        val canonical = try { source.canonicalPath } catch (_: Exception) { return false }
+        if (isWhitelisted(canonical)) return false
+        val target = File(quarantineDir(), "${System.currentTimeMillis()}_${source.name}")
+        return try {
+            File(target.absolutePath + ".origin").writeText(source.absolutePath)
+            val ok = source.renameTo(target)
+            if (ok) appendLog("QUARANTAINE", source.name)
+            ok
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun restoreQuarantine(name: String): Boolean {
+        val safeName = File(name).name
+        val stored = File(quarantineDir(), safeName)
+        val originFile = File(stored.absolutePath + ".origin")
+        if (!stored.exists() || !originFile.exists()) return false
+        return try {
+            val original = File(originFile.readText().trim())
+            original.parentFile?.mkdirs()
+            val ok = stored.renameTo(original)
+            if (ok) {
+                originFile.delete()
+                appendLog("RESTAURATION", original.name)
+            }
+            ok
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun getQuarantine(): List<String> {
+        val dir = File(context.filesDir, "quarantine")
+        return if (!dir.exists()) emptyList()
+        else dir.listFiles { f -> f.isFile && !f.name.endsWith(".origin") }
+            ?.map { it.name }?.sorted() ?: emptyList()
+    }
+
+    private fun escape(value: String): String =
+        value.replace("\\", "\\\\").replace("\"", "\\\"")
+
+    private fun exportLog(format: String): String {
+        val lines = if (logFile.exists()) logFile.readLines().filter { it.isNotBlank() } else emptyList()
+        return when (format.lowercase(Locale.getDefault())) {
+            "json" -> lines.joinToString(prefix = "[", postfix = "]") { raw ->
+                val parts = raw.split("|", limit = 3)
+                val t = escape(parts.getOrElse(0) { "" })
+                val a = escape(parts.getOrElse(1) { "" })
+                val d = escape(parts.getOrElse(2) { "" })
+                "{\"time\":\"$t\",\"action\":\"$a\",\"detail\":\"$d\"}"
+            }
+            "csv" -> buildString {
+                append("horodatage;action;detail\n")
+                lines.forEach { raw ->
+                    val parts = raw.split("|", limit = 3)
+                    append(parts.joinToString(";") { "\"${escape(it)}\"" }).append('\n')
+                }
+            }
+            else -> lines.joinToString("\n")
         }
     }
 

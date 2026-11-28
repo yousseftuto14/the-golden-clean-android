@@ -168,6 +168,109 @@ class StatsService {
       return false;
     }
   }
+
+  static Future<List<Map<String, dynamic>>> scanDuplicates() async {
+    try {
+      final list = await _channel.invokeListMethod<dynamic>('scanDuplicates') ?? [];
+      return list
+          .whereType<Map<dynamic, dynamic>>()
+          .map((m) => m.map((k, v) => MapEntry<String, dynamic>(k.toString(), v)))
+          .toList();
+    } catch (e) {
+      debugPrint('scanDuplicates: $e');
+      return <Map<String, dynamic>>[];
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> scanLargeFiles() async {
+    try {
+      final list = await _channel.invokeListMethod<dynamic>('scanLargeFiles') ?? [];
+      return list
+          .whereType<Map<dynamic, dynamic>>()
+          .map((m) => m.map((k, v) => MapEntry<String, dynamic>(k.toString(), v)))
+          .toList();
+    } catch (e) {
+      debugPrint('scanLargeFiles: $e');
+      return <Map<String, dynamic>>[];
+    }
+  }
+
+  static Future<Map<String, dynamic>> deletePaths(List<String> paths) async {
+    try {
+      final map = await _channel.invokeMapMethod<dynamic, dynamic>(
+        'deletePaths', {'paths': paths},
+      );
+      return map?.map((k, v) => MapEntry<String, dynamic>(k.toString(), v)) ??
+          <String, dynamic>{'freed': 0, 'count': 0};
+    } catch (e) {
+      debugPrint('deletePaths: $e');
+      return <String, dynamic>{'freed': 0, 'count': 0};
+    }
+  }
+
+  static Future<List<String>> getWhitelist() async {
+    try {
+      final list = await _channel.invokeListMethod<dynamic>('getWhitelist') ?? [];
+      return list.map((e) => e.toString()).toList();
+    } catch (e) {
+      debugPrint('getWhitelist: $e');
+      return <String>[];
+    }
+  }
+
+  static Future<bool> setWhitelist(List<String> paths) async {
+    try {
+      return await _channel.invokeMethod<bool>(
+            'setWhitelist', {'paths': paths},
+          ) ?? false;
+    } catch (e) {
+      debugPrint('setWhitelist: $e');
+      return false;
+    }
+  }
+
+  static Future<bool> quarantineFile(String path) async {
+    try {
+      return await _channel.invokeMethod<bool>(
+            'quarantineFile', {'path': path},
+          ) ?? false;
+    } catch (e) {
+      debugPrint('quarantineFile: $e');
+      return false;
+    }
+  }
+
+  static Future<bool> restoreQuarantine(String name) async {
+    try {
+      return await _channel.invokeMethod<bool>(
+            'restoreQuarantine', {'name': name},
+          ) ?? false;
+    } catch (e) {
+      debugPrint('restoreQuarantine: $e');
+      return false;
+    }
+  }
+
+  static Future<List<String>> getQuarantine() async {
+    try {
+      final list = await _channel.invokeListMethod<String>('getQuarantine') ?? [];
+      return list;
+    } catch (e) {
+      debugPrint('getQuarantine: $e');
+      return <String>[];
+    }
+  }
+
+  static Future<String> exportLog(String format) async {
+    try {
+      return await _channel.invokeMethod<String>(
+            'exportLog', {'format': format},
+          ) ?? '';
+    } catch (e) {
+      debugPrint('exportLog: $e');
+      return '';
+    }
+  }
 }
 
 /// Vérification des releases GitHub. L'application reste locale : seul ce
