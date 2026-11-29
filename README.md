@@ -1,4 +1,4 @@
-# The Golden Clean — Android natif (Flutter) v3.15.0
+# The Golden Clean — Android natif (Flutter) v3.17.0
 
 Application Android native Flutter, signée **The Golden Clean / THE GOLDEN CLEAN**.
 Développée par **Youssef Tuto14**.
@@ -37,7 +37,7 @@ Limite honnête : sans root, Android interdit la suppression des caches système
 
 ## Mises à jour stables et sûres
 - Vérification de `https://api.github.com/repos/yousseftuto14/the-golden-clean-android/releases/latest` au lancement.
-- Release stable actuelle : [TheGoldenClean-Android-3.15.0.apk](https://github.com/yousseftuto14/the-golden-clean-android/releases/download/v3.15.0/TheGoldenClean-Android-3.15.0.apk) — 52,9 Mo, signée GPG.
+- Release stable actuelle : [TheGoldenClean-Android-3.17.0.apk](https://github.com/yousseftuto14/the-golden-clean-android/releases/download/v3.17.0/TheGoldenClean-Android-3.17.0.apk) — 55,7 Mo, signée GPG.
 - Notification Android à deux actions : **GITHUB** ou **TÉLÉCHARGER**.
 - Téléchargement dans `Téléchargements/TheGoldenClean`, visible dans le gestionnaire de fichiers.
 - Vérification **taille + SHA-256**, écriture atomique, verrou anti-doublon.
