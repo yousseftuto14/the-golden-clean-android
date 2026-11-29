@@ -8,11 +8,14 @@ import 'config.dart';
 import 'custom_labels.dart';
 import 'dashboard_order.dart';
 import 'dyslexia.dart';
+import 'emergency_stop.dart';
 import 'error_boundary.dart';
 import 'favorites.dart';
 import 'global_search.dart';
 import 'hibernation.dart';
 import 'i18n.dart';
+import 'local_repair.dart';
+import 'offline_mode.dart';
 import 'permission_history.dart';
 import 'photo_background.dart';
 import 'screens.dart';
@@ -22,6 +25,7 @@ import 'settings_history.dart';
 import 'sound_feedback.dart';
 import 'splash_screen.dart';
 import 'state.dart';
+import 'suggestion_history.dart';
 import 'theme.dart';
 import 'tools_screen.dart';
 import 'ui_kit.dart';
@@ -53,6 +57,12 @@ Future<void> main() async {
   await SoundFeedback.load();
   await cleanHistory.load();
   await settingsHistory.load();
+  await OfflineModeSettings.load();
+  await suggestionHistory.load();
+  // Détection en lecture seule : aucune réparation n'est appliquée sans
+  // confirmation explicite dans l'écran dédié.
+  await LocalRepair.detect();
+  EmergencyStop.registerNativeFallbacks();
   // Aucune erreur de build ne doit laisser un écran blanc : la vue de secours
   // affiche le détail lisible tandis que les logs conservent la stacktrace.
   ErrorWidget.builder = (details) => ErrorFallbackView(
@@ -278,6 +288,12 @@ class _MainShellState extends State<MainShell> {
   }
 
   Future<void> _autoUpdate() async {
+    // Mode hors ligne forcé : aucun appel réseau automatique au lancement.
+    if (OfflineModeSettings.enabled.value) {
+      updateStatusNotifier.value =
+          'Mode hors ligne forcé · aucune vérification automatique';
+      return;
+    }
     // Un seul flux de mise à jour à la fois, même si l'utilisateur appuie
     // plusieurs fois sur "Vérifier les mises à jour".
     if (updateBusy.value) return;
@@ -311,6 +327,36 @@ class _MainShellState extends State<MainShell> {
     } finally {
       updateBusy.value = false;
     }
+  }
+
+  /// Arrêt d'urgence : annule les scans et l'hibernation en cours via les
+  /// mécanismes existants, suspend les actions en attente et revient à
+  /// l'accueil. Le rapport affiché dit honnêtement qu'une suppression déjà
+  /// terminée ne peut pas être annulée.
+  Future<void> _emergency() async {
+    HapticSettings.light();
+    final report = await EmergencyStop.trigger();
+    if (!mounted) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    setState(() => _index = 0);
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Arrêt d’urgence effectué'),
+        content: SingleChildScrollView(
+          child: Text(report, style: const TextStyle(fontSize: 13)),
+        ),
+        actions: [
+          AccessibleButton(
+            label: 'FERMER',
+            icon: Icons.close,
+            filled: false,
+            tooltip: 'Fermer le rapport sans relancer d’analyse',
+            onPressed: () => Navigator.pop(ctx),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -402,6 +448,29 @@ class _MainShellState extends State<MainShell> {
             Expanded(
               child: FocusTraversalGroup(
                 child: IndexedStack(index: _index, children: _pages),
+              ),
+            ),
+            // Bouton d'urgence visible en permanence, y compris en mode
+            // kiosque : aucune action vitale n'est cachée derrière un geste.
+            SafeArea(
+              top: false,
+              child: Container(
+                color: AppColors.surface(context),
+                padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: EmergencyStop.actionsSuspended,
+                  builder: (context, suspended, _) => AccessibleButton(
+                    label: suspended
+                        ? 'ARRÊT D’URGENCE · ACTIONS SUSPENDUES'
+                        : 'ARRÊT D’URGENCE',
+                    icon: Icons.emergency,
+                    destructive: true,
+                    tooltip:
+                        'Annuler les scans et l’hibernation en cours puis '
+                        'revenir à l’accueil',
+                    onPressed: _emergency,
+                  ),
+                ),
               ),
             ),
           ],

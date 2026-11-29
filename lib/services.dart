@@ -15,6 +15,7 @@ import 'custom_labels.dart';
 import 'download_records.dart';
 import 'i18n.dart';
 import 'models.dart';
+import 'offline_mode.dart';
 import 'settings_history.dart';
 import 'theme.dart';
 import 'ui_kit.dart';
@@ -627,10 +628,21 @@ class StatsService {
 /// service contacte api.github.com, uniquement pour lire la dernière version.
 class UpdateService {
   /// [client] est optionnel : il permet de tester le flux sans réseau réel.
+  /// [explicit] doit être vrai uniquement quand l'utilisateur a demandé
+  /// lui-même la vérification et a vu l'avertissement du mode hors ligne.
   static Future<ReleaseInfo?> checkLatest({
     required bool android,
     http.Client? client,
+    bool explicit = false,
   }) async {
+    final decision = decideNetworkAccess(
+      offlineForced: OfflineModeSettings.enabled.value,
+      explicitRequest: explicit,
+    );
+    if (!decision.allowed) {
+      debugPrint('checkLatest: ${decision.reason}');
+      return null;
+    }
     if (AppConfig.githubRepo.startsWith('TON_PSEUDO')) return null;
     final uri = Uri.parse(
       'https://api.github.com/repos/${AppConfig.githubRepo}/releases/latest',
@@ -717,8 +729,17 @@ class UpdateService {
   static Future<List<ReleaseInfo>> fetchRecentStableReleases({
     int limit = 2,
     http.Client? client,
+    bool explicit = false,
   }) async {
     if (limit <= 0) return const <ReleaseInfo>[];
+    final decision = decideNetworkAccess(
+      offlineForced: OfflineModeSettings.enabled.value,
+      explicitRequest: explicit,
+    );
+    if (!decision.allowed) {
+      debugPrint('fetchRecentStableReleases: ${decision.reason}');
+      return const <ReleaseInfo>[];
+    }
     if (AppConfig.githubRepo.startsWith('TON_PSEUDO')) {
       return const <ReleaseInfo>[];
     }
@@ -811,6 +832,14 @@ class UpdateService {
 
     if (!release.downloadUrl.startsWith('https://')) {
       throw const FormatException('URL de mise à jour invalide.');
+    }
+    // Le mode hors ligne forcé interdit tout téléchargement réseau, y compris
+    // après une vérification explicitement demandée : l'UI l'indique avant.
+    if (OfflineModeSettings.enabled.value) {
+      throw const FormatException(
+        'Mode hors ligne forcé : téléchargement réseau refusé. '
+        'Désactive le mode hors ligne pour télécharger.',
+      );
     }
     final part = File('${file.path}.part');
     if (await part.exists()) await part.delete();

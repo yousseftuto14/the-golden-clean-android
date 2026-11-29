@@ -12,6 +12,7 @@ import 'contextual_suggestions.dart';
 import 'custom_labels.dart';
 import 'dashboard_order.dart';
 import 'dyslexia.dart';
+import 'emergency_stop.dart';
 import 'favorites.dart';
 import 'freed_chart.dart';
 import 'gpg_card.dart';
@@ -20,6 +21,8 @@ import 'html_report.dart';
 import 'i18n.dart';
 import 'live_meters.dart';
 import 'models.dart';
+import 'module_map.dart';
+import 'offline_mode.dart';
 import 'permission_history.dart';
 import 'permission_history_screen.dart';
 import 'process_search.dart';
@@ -30,6 +33,7 @@ import 'session_timer.dart';
 import 'sound_feedback.dart';
 import 'settings_history_screen.dart';
 import 'state.dart';
+import 'suggestion_history.dart';
 import 'theme.dart';
 import 'ui_kit.dart';
 import 'update_assistant.dart';
@@ -47,7 +51,7 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   DeviceStats _stats = const DeviceStats();
-  final List<double> _cpuHistory = List.filled(24, 0.0);
+  final List<double> _cpuHistory = List<double>.filled(24, 0.0, growable: true);
   Timer? _timer;
 
   @override
@@ -560,6 +564,7 @@ class _CleaningScreenState extends State<CleaningScreen> {
   List<CleanProfile> _profiles = <CleanProfile>[];
   List<ContextualSuggestion> _suggestions = <ContextualSuggestion>[];
   int _freeStorageBytes = 0;
+  int _scanGeneration = 0;
   final TextEditingController _profileNameController = TextEditingController();
   String _profileMessage = '';
 
@@ -570,18 +575,33 @@ class _CleaningScreenState extends State<CleaningScreen> {
     CleaningFavorites.ids.addListener(_onFavoritesChanged);
     CustomLabels.entries.addListener(_onFavoritesChanged);
     cleanScanRequest.addListener(_onScanRequested);
+    EmergencyStop.register('cleaning', _emergencyCancel);
     _prepare();
     _loadProfiles();
   }
 
   @override
   void dispose() {
+    EmergencyStop.unregister('cleaning');
     cleanProfilesRevision.removeListener(_onProfilesChanged);
     CleaningFavorites.ids.removeListener(_onFavoritesChanged);
     CustomLabels.entries.removeListener(_onFavoritesChanged);
     cleanScanRequest.removeListener(_onScanRequested);
     _profileNameController.dispose();
     super.dispose();
+  }
+
+  /// Invalide toute analyse en vol : le résultat tardif d'un scan annulé ne
+  /// peut plus modifier l'écran ni réactiver une action suspendue.
+  Future<void> _emergencyCancel() async {
+    _scanGeneration++;
+    if (!mounted) return;
+    setState(() {
+      _scanning = false;
+      _cleaning = false;
+      _selected.clear();
+      _suggestions = <ContextualSuggestion>[];
+    });
   }
 
   void _onProfilesChanged() => _loadProfiles();
@@ -612,11 +632,14 @@ class _CleaningScreenState extends State<CleaningScreen> {
   }
 
   Future<void> _prepare() async {
+    final generation = ++_scanGeneration;
+    EmergencyStop.beginOperation();
+    if (!mounted) return;
     setState(() => _scanning = true);
     final access = await StatsService.hasStorageAccess();
     final list = await StatsService.scanCleanables();
     final stats = await StatsService.getStats();
-    if (!mounted) return;
+    if (!mounted || generation != _scanGeneration) return;
     setState(() {
       _hasAccess = access;
       _categories = list;
@@ -652,13 +675,14 @@ class _CleaningScreenState extends State<CleaningScreen> {
   }
 
   Future<void> _clean() async {
-    if (_selected.isEmpty) return;
+    if (_selected.isEmpty || EmergencyStop.actionsSuspended.value) return;
+    final generation = _scanGeneration;
     setState(() {
       _cleaning = true;
       _result = null;
     });
     final result = await StatsService.cleanSelected(_selected.toList());
-    if (!mounted) return;
+    if (!mounted || generation != _scanGeneration) return;
     setState(() {
       _cleaning = false;
       _result = result;
@@ -673,7 +697,7 @@ class _CleaningScreenState extends State<CleaningScreen> {
 
   /// Résumé exact avant toute suppression (nombre d'éléments + octets).
   Future<void> _confirmClean() async {
-    if (_selected.isEmpty) return;
+    if (_selected.isEmpty || EmergencyStop.actionsSuspended.value) return;
     HapticSettings.light();
     final chosen = _categories.where((c) => _selected.contains(c.id)).toList();
     final files = chosen.fold<int>(0, (sum, c) => sum + c.fileCount);
@@ -903,19 +927,44 @@ class _CleaningScreenState extends State<CleaningScreen> {
                             ),
                           ),
                           const SizedBox(width: 12),
-                          AccessibleButton(
-                            label: 'COCHER',
-                            icon: Icons.check_box_outlined,
-                            filled: false,
-                            tooltip:
-                                'Ajouter uniquement à la sélection : '
-                                'la suppression demandera confirmation',
-                            onPressed: () {
-                              HapticSettings.tap();
-                              setState(() {
-                                _selected.add(suggestion.categoryId);
-                              });
-                            },
+                          Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              AccessibleButton(
+                                label: 'COCHER',
+                                icon: Icons.check_box_outlined,
+                                filled: false,
+                                tooltip:
+                                    'Ajouter uniquement à la sélection : '
+                                    'la suppression demandera confirmation',
+                                onPressed: () {
+                                  HapticSettings.tap();
+                                  setState(() {
+                                    _selected.add(suggestion.categoryId);
+                                  });
+                                  suggestionHistory.record(
+                                    suggestion,
+                                    SuggestionDecision.accepted,
+                                  );
+                                },
+                              ),
+                              const SizedBox(height: 8),
+                              AccessibleButton(
+                                label: 'IGNORER',
+                                icon: Icons.visibility_off_outlined,
+                                filled: false,
+                                tooltip:
+                                    'Ignorer cette suggestion et l’enregistrer '
+                                    'dans le journal local',
+                                onPressed: () {
+                                  HapticSettings.tap();
+                                  suggestionHistory.record(
+                                    suggestion,
+                                    SuggestionDecision.ignored,
+                                  );
+                                },
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -2185,6 +2234,71 @@ class _AboutScreenState extends State<AboutScreen> {
     setState(() => _settingsMessage = message);
   }
 
+  /// Vérification manuelle : le mode hors ligne n'autorise l'appel réseau
+  /// qu'après un avertissement clair accepté explicitement.
+  Future<void> _checkUpdatesExplicit() async {
+    if (updateBusy.value) return;
+    if (OfflineModeSettings.enabled.value) {
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Mode hors ligne forcé'),
+          content: const Text(
+            'Une vérification va contacter GitHub Releases en HTTPS. '
+            'Aucun fichier ne sera téléchargé automatiquement et aucune donnée '
+            'de l’appareil ne sera envoyée. Le téléchargement reste refusé '
+            'tant que le mode hors ligne est actif.',
+            style: TextStyle(fontSize: 13),
+          ),
+          actions: [
+            AccessibleButton(
+              label: 'ANNULER',
+              icon: Icons.close,
+              filled: false,
+              tooltip: 'Annuler sans aucun appel réseau',
+              onPressed: () => Navigator.pop(ctx, false),
+            ),
+            AccessibleButton(
+              label: 'VÉRIFIER QUAND MÊME',
+              icon: Icons.cloud_download,
+              tooltip: 'Autoriser une seule vérification réseau explicite',
+              onPressed: () => Navigator.pop(ctx, true),
+            ),
+          ],
+        ),
+      );
+      if (accepted != true) {
+        if (!mounted) return;
+        setState(
+          () => _versionMessage = 'Vérification annulée : aucun appel réseau.',
+        );
+        return;
+      }
+    }
+    updateBusy.value = true;
+    try {
+      updateStatusNotifier.value = 'Recherche de mise à jour…';
+      final release = await UpdateService.checkLatest(
+        android: true,
+        explicit: true,
+      );
+      if (!mounted) return;
+      if (release == null) {
+        updateStatusNotifier.value =
+            'Aucune nouvelle version (v$AppConfig.version).';
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Tu es à jour.')),
+        );
+        return;
+      }
+      updateStatusNotifier.value =
+          'Version ${release.version} trouvée · choisis le téléchargement';
+      await showUpdateDialog(context, release);
+    } finally {
+      updateBusy.value = false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListView(
@@ -2213,6 +2327,38 @@ class _AboutScreenState extends State<AboutScreen> {
           ),
         ),
         const SizedBox(height: 16),
+        ValueListenableBuilder<bool>(
+          valueListenable: OfflineModeSettings.enabled,
+          builder: (context, offline, _) => SectionCard(
+            title: tr('Mode hors ligne forcé'),
+            icon: Icons.wifi_off,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AccessibleSwitchTile(
+                  value: offline,
+                  onChanged: (value) => OfflineModeSettings.set(value),
+                  title: tr('Bloquer les appels réseau automatiques'),
+                  subtitle: offline
+                      ? 'Actif · aucun appel automatique (updater, assistant, '
+                          'comparateur). Une vérification demandée affiche '
+                          'un avertissement avant le seul appel autorisé.'
+                      : 'Inactif · les vérifications automatiques restent '
+                          'possibles. Aucune donnée utilisateur n’est envoyée.',
+                  icon: Icons.wifi_off,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'État enregistré : ${offline ? 'activé' : 'désactivé'}.',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppColors.muted(context),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
         ValueListenableBuilder<String>(
           valueListenable: updateStatusNotifier,
           builder: (context, status, _) => SectionCard(
@@ -2227,32 +2373,35 @@ class _AboutScreenState extends State<AboutScreen> {
         SectionCard(
           title: tr('Rechercher manuellement'),
           icon: Icons.refresh,
-          child: AccessibleButton(
-            label: tr('VÉRIFIER LES MISES À JOUR'),
-            icon: Icons.system_update,
-            tooltip: 'Contacter GitHub Releases et afficher les choix de téléchargement',
-            onPressed: () async {
-              if (updateBusy.value) return;
-              updateBusy.value = true;
-              try {
-                updateStatusNotifier.value = 'Recherche de mise à jour…';
-                final release = await UpdateService.checkLatest(android: true);
-                if (!context.mounted) return;
-                if (release == null) {
-                  updateStatusNotifier.value =
-                      'Aucune nouvelle version (v$AppConfig.version).';
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Tu es à jour.')),
-                  );
-                  return;
-                }
-                updateStatusNotifier.value =
-                    'Version ${release.version} trouvée · choisis le téléchargement';
-                await showUpdateDialog(context, release);
-              } finally {
-                updateBusy.value = false;
-              }
-            },
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ValueListenableBuilder<bool>(
+                valueListenable: OfflineModeSettings.enabled,
+                builder: (context, offline, _) => offline
+                    ? const Text(
+                        'Mode hors ligne actif : un avertissement sera affiché '
+                        'avant le seul appel réseau autorisé.',
+                        style: TextStyle(fontSize: 12),
+                      )
+                    : const SizedBox.shrink(),
+              ),
+              const SizedBox(height: 8),
+              AccessibleButton(
+                label: tr('VÉRIFIER LES MISES À JOUR'),
+                icon: Icons.system_update,
+                tooltip:
+                    'Contacter GitHub Releases et afficher les choix de téléchargement',
+                onPressed: _checkUpdatesExplicit,
+              ),
+              if (_versionMessage.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _versionMessage,
+                  style: TextStyle(fontSize: 12, color: AppColors.muted(context)),
+                ),
+              ],
+            ],
           ),
         ),
         ValueListenableBuilder<int>(
@@ -2535,6 +2684,35 @@ class _AboutScreenState extends State<AboutScreen> {
                       Navigator.of(context).push<void>(
                         MaterialPageRoute<void>(
                           builder: (_) => const UpdateAssistantScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                  AccessibleButton(
+                    label: 'HISTORIQUE DES SUGGESTIONS',
+                    icon: Icons.history_edu,
+                    filled: false,
+                    tooltip:
+                        'Consulter, exporter et purger le journal local des suggestions',
+                    onPressed: () {
+                      HapticSettings.tap();
+                      Navigator.of(context).push<void>(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const SuggestionHistoryScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                  AccessibleButton(
+                    label: 'CARTE DES MODULES',
+                    icon: Icons.dashboard_customize,
+                    filled: false,
+                    tooltip: 'Voir les catégories et outils réels avec leur état',
+                    onPressed: () {
+                      HapticSettings.tap();
+                      Navigator.of(context).push<void>(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const ModuleMapScreen(),
                         ),
                       );
                     },

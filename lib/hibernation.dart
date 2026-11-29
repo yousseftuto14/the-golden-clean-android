@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'emergency_stop.dart';
 import 'ui_kit.dart';
 import 'widgets.dart';
 
@@ -476,6 +477,7 @@ class _HibernationScreenState extends State<HibernationScreen> {
   String _progressState = '';
   List<ForceStopResult> _results = <ForceStopResult>[];
   DateTime _updated = DateTime.now();
+  int _operationGeneration = 0;
   Timer? _timer;
   StreamSubscription<Map<String, dynamic>>? _progressSubscription;
 
@@ -487,6 +489,7 @@ class _HibernationScreenState extends State<HibernationScreen> {
       if (!mounted) return;
       setState(() => _progressState = '${event['state'] ?? ''} · ${event['packageName'] ?? ''}');
     });
+    EmergencyStop.register('hibernation', _emergencyCancel);
     _refresh();
     _timer = Timer.periodic(
       kHibernationRefreshInterval,
@@ -494,8 +497,20 @@ class _HibernationScreenState extends State<HibernationScreen> {
     );
   }
 
+  Future<void> _emergencyCancel() async {
+    _operationGeneration++;
+    // Le state machine natif est la source de vérité de l'hibernation.
+    await HibernationService.cancelForceStop();
+    if (!mounted) return;
+    setState(() {
+      _progressState = '';
+      _message = 'Hibernation annulée : aucune nouvelle application arrêtée.';
+    });
+  }
+
   @override
   void dispose() {
+    EmergencyStop.unregister('hibernation');
     _timer?.cancel();
     _progressSubscription?.cancel();
     super.dispose();
@@ -581,6 +596,15 @@ class _HibernationScreenState extends State<HibernationScreen> {
   }
 
   Future<void> _stopSelection() async {
+    if (EmergencyStop.actionsSuspended.value) {
+      if (mounted) {
+        setState(
+          () => _message = 'Actions suspendues par l’arrêt d’urgence : '
+              'relance une analyse avant d’arrêter des applications.',
+        );
+      }
+      return;
+    }
     final selection = HibernationSettings.selected.value
         .where((p) => !HibernationSettings.ignored.value.contains(p))
         .toList();
@@ -589,6 +613,8 @@ class _HibernationScreenState extends State<HibernationScreen> {
       return;
     }
     HapticSettings.tap();
+    final generation = ++_operationGeneration;
+    EmergencyStop.beginOperation();
     setState(() {
       _message = 'Arrêt séquentiel en cours… '
           'Écran éteint = opération en cours, jamais silencieuse sans root.';
@@ -596,7 +622,7 @@ class _HibernationScreenState extends State<HibernationScreen> {
       _results = <ForceStopResult>[];
     });
     final results = await HibernationService.forceStopPackages(selection);
-    if (!mounted) return;
+    if (!mounted || generation != _operationGeneration) return;
     setState(() {
       _results = results;
       _message = '${results.length} résultat(s) réel(s) obtenu(s).';

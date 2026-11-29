@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'config.dart';
 import 'download_records.dart';
 import 'models.dart';
+import 'offline_mode.dart';
 import 'services.dart';
+import 'ui_kit.dart';
 import 'version_compare.dart';
 import 'widgets.dart';
 
@@ -29,10 +31,50 @@ class _VersionCompareScreenState extends State<VersionCompareScreen> {
     _load();
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool explicit = false}) async {
+    final offline = OfflineModeSettings.enabled.value;
+    if (offline && !explicit) {
+      if (!mounted) return;
+      setState(() {
+        _left = null;
+        _right = null;
+        _message =
+            'Mode hors ligne forcé : aucune lecture réseau automatique. '
+            'Seules les versions installée et téléchargée localement sont '
+            'affichées.';
+      });
+      // Les sources locales restent lisibles sans réseau.
+      await _loadLocalOnly();
+      return;
+    }
+    if (offline && explicit) {
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Mode hors ligne forcé'),
+          content: const Text(
+            'Une lecture HTTPS de l’API GitHub va être effectuée. '
+            'Aucun téléchargement automatique.',
+            style: TextStyle(fontSize: 13),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('ANNULER'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('VÉRIFIER QUAND MÊME'),
+            ),
+          ],
+        ),
+      );
+      if (accepted != true) return;
+    }
     final results = await Future.wait([
       UpdateService.checkLatest(
         android: defaultTargetPlatform == TargetPlatform.android,
+        explicit: explicit,
       ),
       DownloadRecordStore.load(),
       StatsService.getAppInfo(),
@@ -74,6 +116,43 @@ class _VersionCompareScreenState extends State<VersionCompareScreen> {
     });
   }
 
+  /// Comparaison strictement locale, utilisée en mode hors ligne.
+  Future<void> _loadLocalOnly() async {
+    final results = await Future.wait([
+      DownloadRecordStore.load(),
+      StatsService.getAppInfo(),
+    ]);
+    if (!mounted) return;
+    final records = results[0] as List<DownloadRecord>;
+    final info = results[1] as Map<String, dynamic>;
+    final installed = ReleaseSnapshot(
+      version: (info['versionName'] as String?)?.trim().isNotEmpty == true
+          ? (info['versionName'] as String).trim()
+          : AppConfig.version,
+      notes: 'Version installée sur cet appareil',
+      sizeBytes: 0,
+      sha256: '',
+      source: 'Application installée',
+    );
+    ReleaseSnapshot? local;
+    for (final record in records) {
+      if (record.version == installed.version) continue;
+      local = ReleaseSnapshot(
+        version: record.version,
+        notes: 'APK téléchargé localement',
+        sizeBytes: record.bytes,
+        sha256: record.sha256,
+        source: 'Téléchargement local',
+      );
+      break;
+    }
+    setState(() {
+      _left = installed;
+      _right = local;
+      _message = 'Mode hors ligne forcé : comparaison locale uniquement.';
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final left = _left;
@@ -85,9 +164,22 @@ class _VersionCompareScreenState extends State<VersionCompareScreen> {
       appBar: AppBar(
         title: const Text('Comparateur de versions'),
         actions: [
-          IconButton(
+          ValueListenableBuilder<bool>(
+            valueListenable: OfflineModeSettings.enabled,
+            builder: (context, offline, _) => offline
+                ? AccessibleIconButton(
+                    icon: Icons.wifi_off,
+                    label: 'Vérifier explicitement malgré le mode hors ligne',
+                    tooltip:
+                        'Afficher l’avertissement puis lire l’API une fois',
+                    onPressed: () => _load(explicit: true),
+                  )
+                : const SizedBox.shrink(),
+          ),
+          AccessibleIconButton(
+            icon: Icons.refresh,
+            label: 'Relire les versions disponibles',
             tooltip: 'Relire les versions disponibles',
-            icon: const Icon(Icons.refresh),
             onPressed: _load,
           ),
         ],

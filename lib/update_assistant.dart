@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'config.dart';
 import 'gpg_card.dart';
 import 'models.dart';
+import 'offline_mode.dart';
 import 'services.dart';
 import 'ui_kit.dart';
 import 'widgets.dart';
@@ -27,12 +28,52 @@ class _UpdateAssistantScreenState extends State<UpdateAssistantScreen> {
     _load();
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool explicit = false}) async {
+    final offline = OfflineModeSettings.enabled.value;
+    if (offline && !explicit) {
+      if (!mounted) return;
+      setState(() {
+        _releases = <ReleaseInfo>[];
+        _loading = false;
+        _message =
+            'Mode hors ligne forcé : aucun appel réseau automatique. '
+            'Utilise « VÉRIFIER EXPLICITEMENT » pour accepter un avertissement '
+            'et lire l’API une seule fois.';
+      });
+      return;
+    }
+    if (offline && explicit) {
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Mode hors ligne forcé'),
+          content: const Text(
+            'Un seul appel HTTPS vers GitHub Releases va être effectué. '
+            'Aucun téléchargement automatique, aucune donnée envoyée.',
+            style: TextStyle(fontSize: 13),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('ANNULER'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('VÉRIFIER QUAND MÊME'),
+            ),
+          ],
+        ),
+      );
+      if (accepted != true) return;
+    }
     setState(() {
       _loading = true;
       _message = '';
     });
-    final releases = await UpdateService.fetchRecentStableReleases(limit: 2);
+    final releases = await UpdateService.fetchRecentStableReleases(
+      limit: 2,
+      explicit: explicit,
+    );
     if (!mounted) return;
     setState(() {
       _releases = releases;
@@ -93,7 +134,35 @@ class _UpdateAssistantScreenState extends State<UpdateAssistantScreen> {
               ],
             ),
           ),
-          SectionCard(
+          ValueListenableBuilder<bool>(
+          valueListenable: OfflineModeSettings.enabled,
+          builder: (context, offline, _) => SectionCard(
+            title: 'Mode hors ligne forcé',
+            icon: Icons.wifi_off,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  offline
+                      ? 'Actif : la lecture automatique de l’API est bloquée.'
+                      : 'Inactif : la lecture automatique est autorisée.',
+                  style: const TextStyle(fontSize: 12),
+                ),
+                if (offline) ...[
+                  const SizedBox(height: 10),
+                  AccessibleButton(
+                    label: 'VÉRIFIER EXPLICITEMENT',
+                    icon: Icons.wifi_off,
+                    filled: false,
+                    tooltip: 'Afficher l’avertissement puis lire l’API une fois',
+                    onPressed: _loading ? null : () => _load(explicit: true),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        SectionCard(
             title: 'Deux dernières releases stables',
             icon: Icons.history,
             child: Column(

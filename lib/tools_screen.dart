@@ -7,9 +7,12 @@ import 'folder_compare.dart';
 import 'fuzzy_duplicates.dart';
 import 'heatmap.dart';
 import 'hibernation.dart';
+import 'emergency_stop.dart';
 import 'i18n.dart';
 import 'lan_sync.dart';
+import 'local_repair.dart';
 import 'models.dart';
+import 'module_map.dart';
 import 'permission_history.dart';
 import 'removable.dart';
 import 'services.dart';
@@ -44,6 +47,7 @@ class _ToolsScreenState extends State<ToolsScreen> {
   String _message = '';
   String _progressText = '';
   StreamSubscription<ToolProgress>? _progressSubscription;
+  int _operationGeneration = 0;
   bool _hasStorageAccess = true;
 
   // Benchmark local : aucune valeur n'est affichée avant une mesure réelle.
@@ -91,6 +95,7 @@ class _ToolsScreenState extends State<ToolsScreen> {
         _progressText = '$phase : ${event.done} fichier(s) examiné(s)';
       });
     });
+    EmergencyStop.register('tools', _emergencyCancel);
     _checkStorageAccess();
     _loadLists();
     _initLan();
@@ -103,8 +108,24 @@ class _ToolsScreenState extends State<ToolsScreen> {
     setState(() => _otg = status);
   }
 
+  Future<void> _emergencyCancel() async {
+    _operationGeneration++;
+    await StatsService.cancelFuzzyScan();
+    _benchmarkCancel = true;
+    _removableCancel = true;
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _benchmarkRunning = false;
+      _removableBusy = false;
+      _progressText = '';
+      _removableProgress = '';
+    });
+  }
+
   @override
   void dispose() {
+    EmergencyStop.unregister('tools');
     _progressSubscription?.cancel();
     _whitelistController.dispose();
     _includeController.dispose();
@@ -370,6 +391,8 @@ class _ToolsScreenState extends State<ToolsScreen> {
   Future<void> _scanDuplicates() async {
     // Verrou UI + verrou natif : aucun double clic ne lance deux analyses.
     if (_busy || !mounted) return;
+    final generation = ++_operationGeneration;
+    EmergencyStop.beginOperation();
     setState(() {
       _busy = true;
       _progressText = _fuzzyMode
@@ -381,7 +404,7 @@ class _ToolsScreenState extends State<ToolsScreen> {
       final result = _fuzzyMode
           ? await StatsService.scanFuzzyDuplicates()
           : await StatsService.scanDuplicates();
-      if (!mounted) return;
+      if (!mounted || generation != _operationGeneration) return;
       setState(() {
         _duplicates = result.items;
         _busy = false;
@@ -436,6 +459,8 @@ class _ToolsScreenState extends State<ToolsScreen> {
 
   Future<void> _scanLargeFiles() async {
     if (_busy || !mounted) return;
+    final generation = ++_operationGeneration;
+    EmergencyStop.beginOperation();
     setState(() {
       _busy = true;
       _progressText = 'Analyse des gros fichiers en cours…';
@@ -443,7 +468,7 @@ class _ToolsScreenState extends State<ToolsScreen> {
     });
     try {
       final result = await StatsService.scanLargeFiles();
-      if (!mounted) return;
+      if (!mounted || generation != _operationGeneration) return;
       setState(() {
         _largeFiles = result.items;
         _busy = false;
@@ -499,6 +524,11 @@ class _ToolsScreenState extends State<ToolsScreen> {
 
   /// Résumé exact, calculé sur la sélection réelle, avant toute suppression.
   Future<void> _deleteSelected() async {
+    if (EmergencyStop.actionsSuspended.value) {
+      setState(() => _message = 'Actions suspendues par l’arrêt d’urgence : '
+          'relance une analyse avant de supprimer.');
+      return;
+    }
     if (_selected.isEmpty) {
       setState(() => _message = 'Sélectionne au moins un fichier.');
       return;
@@ -608,6 +638,10 @@ class _ToolsScreenState extends State<ToolsScreen> {
   }
 
   Future<void> _quarantineSelected() async {
+    if (EmergencyStop.actionsSuspended.value) {
+      setState(() => _message = 'Actions suspendues par l’arrêt d’urgence.');
+      return;
+    }
     if (_selected.isEmpty) {
       setState(() => _message = 'Sélectionne au moins un fichier.');
       return;
@@ -666,6 +700,8 @@ class _ToolsScreenState extends State<ToolsScreen> {
 
   Future<void> _runBenchmark() async {
     if (_benchmarkRunning) return;
+    final generation = ++_operationGeneration;
+    EmergencyStop.beginOperation();
     setState(() {
       _benchmarkRunning = true;
       _benchmarkCancel = false;
@@ -689,7 +725,7 @@ class _ToolsScreenState extends State<ToolsScreen> {
           });
         },
       );
-      if (!mounted) return;
+      if (!mounted || generation != _operationGeneration) return;
       setState(() => _benchmarkResult = result.summary);
     } on BenchmarkCancelled catch (e) {
       if (!mounted) return;
@@ -742,6 +778,8 @@ class _ToolsScreenState extends State<ToolsScreen> {
       return;
     }
     HapticSettings.tap();
+    final generation = ++_operationGeneration;
+    EmergencyStop.beginOperation();
     setState(() {
       _removableBusy = true;
       _removableCancel = false;
@@ -761,7 +799,7 @@ class _ToolsScreenState extends State<ToolsScreen> {
           );
         },
       );
-      if (!mounted) return;
+      if (!mounted || generation != _operationGeneration) return;
       setState(() {
         _removableBusy = false;
         _removableProgress = '';
@@ -808,6 +846,11 @@ class _ToolsScreenState extends State<ToolsScreen> {
   /// Résumé exact avant toute suppression. Les cases ne sont jamais cochées
   /// automatiquement et la confirmation reste explicite.
   Future<void> _deleteRemovableSelected() async {
+    if (EmergencyStop.actionsSuspended.value) {
+      setState(() => _removableMessage =
+          'Actions suspendues par l’arrêt d’urgence : relance une analyse.');
+      return;
+    }
     if (_removableSelected.isEmpty) {
       setState(() => _removableMessage = tr('Sélectionne au moins un fichier.'));
       return;
@@ -874,7 +917,11 @@ class _ToolsScreenState extends State<ToolsScreen> {
   /// Transfert SAF : le dossier de destination est choisi par l'utilisateur,
   /// jamais deviné. Résumé exact avant confirmation, aucun fichier source modifié.
   Future<void> _transferRemovableSelected() async {
-    if (_removableSelected.isEmpty || _removableBusy) return;
+    if (_removableSelected.isEmpty ||
+        _removableBusy ||
+        EmergencyStop.actionsSuspended.value) {
+      return;
+    }
     final chosen = _removableItems
         .where((item) => _removableSelected.contains(item.uri))
         .toList();
@@ -940,6 +987,51 @@ class _ToolsScreenState extends State<ToolsScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        SectionCard(
+          title: 'Carte et réparation locales',
+          icon: Icons.dashboard_customize,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Voir les catégories et outils réels avec leur état, '
+                'ou détecter et réparer une préférence corrompue depuis une '
+                'sauvegarde locale datée.',
+                style: TextStyle(fontSize: 12),
+              ),
+              const SizedBox(height: 10),
+              AccessibleButton(
+                label: 'CARTE DES MODULES',
+                icon: Icons.dashboard_customize,
+                filled: false,
+                tooltip: 'Ouvrir la carte des catégories et outils réels',
+                onPressed: () {
+                  HapticSettings.tap();
+                  Navigator.of(context).push<void>(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const ModuleMapScreen(),
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 8),
+              AccessibleButton(
+                label: 'RÉPARATION LOCALE',
+                icon: Icons.healing,
+                filled: false,
+                tooltip: 'Détecter une préférence corrompue et restaurer',
+                onPressed: () {
+                  HapticSettings.tap();
+                  Navigator.of(context).push<void>(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const LocalRepairScreen(),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
         if (_message.isNotEmpty)
           SectionCard(
             title: 'Statut',

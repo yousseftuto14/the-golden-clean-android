@@ -309,7 +309,7 @@ void main() {
     });
 
     test('version courante cohérente avec la configuration', () {
-      expect(AppConfig.version, '3.17.0');
+      expect(AppConfig.version, '3.18.0');
     });
   });
 }

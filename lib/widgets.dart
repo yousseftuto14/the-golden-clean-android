@@ -381,7 +381,10 @@ class SectionCard extends StatelessWidget {
               ],
             ),
             SizedBox(height: metrics.cardGap),
-            child,
+            // Fournit un ancêtre Material aux ListTile/SwitchListTile : sans
+            // lui, Flutter signale que les effets d'encre sont masqués par le
+            // DecoratedBox de la carte.
+            Material(type: MaterialType.transparency, child: child),
           ],
         ),
       ),

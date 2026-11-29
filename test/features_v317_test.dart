@@ -367,7 +367,7 @@ void main() {
         final newer = MockClient((request) async {
           return Response(
             _releaseJson(
-              version: '3.18.0',
+              version: '3.20.0',
               digest: '22' * 32,
               size: 10,
               notes: 'stable',
@@ -380,14 +380,14 @@ void main() {
           client: newer,
         );
         expect(release, isNotNull);
-        expect(release!.version, '3.18.0');
+        expect(release!.version, '3.20.0');
         expect(release.sha256, '22' * 32);
         newer.close();
       },
     );
 
     test('version courante et empreinte GPG inchangées', () {
-      expect(AppConfig.version, '3.17.0');
+      expect(AppConfig.version, '3.18.0');
       expect(
         AppConfig.gpgFingerprint,
         'DE5E0B8823480D26ED4573B877432C7527C78345',

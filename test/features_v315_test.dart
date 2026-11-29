@@ -11,7 +11,7 @@ void main() {
 
   group('version courante et signature GPG', () {
     test('valeurs réelles fournies, aucune chaîne « non configurée »', () {
-      expect(AppConfig.version, '3.17.0');
+      expect(AppConfig.version, '3.18.0');
       expect(
         AppConfig.gpgFingerprint,
         'DE5E0B8823480D26ED4573B877432C7527C78345',
